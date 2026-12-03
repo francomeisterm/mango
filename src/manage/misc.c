@@ -592,7 +592,7 @@ void handle_new_session_lock(struct wl_listener *listener, void *data) {
 }
 void handle_new_foreign_toplevel_capture_request(struct wl_listener *listener,
 												 void *data) {
-	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request
+	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_event
 		*request = data;
 	Client *c = request->toplevel_handle->data;
 	if (!c || !c->image_capture_scene)
@@ -613,6 +613,22 @@ void handle_new_foreign_toplevel_capture_request(struct wl_listener *listener,
 
 	wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_accept(
 		request, c->image_capture_source);
+}
+
+void handle_new_output_capture_request(struct wl_listener *listener,
+									   void *data) {
+	struct wlr_ext_output_image_capture_source_manager_v1_request_event
+		*request = data;
+	/* Captures of PQ (HDR) outputs are converted back to SDR inside wlroots,
+	 * so screenshots and screen shares are not raw PQ. */
+	struct wlr_ext_image_capture_source_v1 *source =
+		wlr_ext_image_capture_source_v1_create_with_raw_output(request->output);
+	if (source == NULL) {
+		wl_client_post_no_memory(request->client);
+		return;
+	}
+	wlr_ext_output_image_capture_source_manager_v1_request_accept(request,
+																  source);
 }
 
 // Callback when a capture session is destroyed.

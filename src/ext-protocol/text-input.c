@@ -149,7 +149,7 @@ void update_popup_position(struct mango_input_method_popup *popup) {
 	Monitor *output = NULL;
 	struct wlr_xdg_positioner_rules pointer_rules;
 	struct wlr_box output_box;
-	int32_t lx, ly;
+	double lx, ly;
 	struct wlr_box popup_box;
 
 	if (!text_input || !relay->focused_surface ||

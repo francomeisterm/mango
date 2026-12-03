@@ -11,7 +11,7 @@ typedef struct Switch {
 	InputDevice *input_dev;
 } Switch;
 
-void handle_switch_toggle(struct wl_listener *listener, void *data);
+void mango_handle_switch_toggle(struct wl_listener *listener, void *data);
 void switch_create(struct wlr_switch *switch_device);
 
 #endif

@@ -326,6 +326,11 @@ bool scene_node_snapshot(struct wlr_scene_node *node, int32_t lx, int32_t ly,
 
 		// Effects
 		wlr_scene_buffer_set_opacity(snapshot_buffer, scene_buffer->opacity);
+		wlr_scene_buffer_set_radius(snapshot_buffer, scene_buffer->radius_top,
+									scene_buffer->radius_bottom);
+		wlr_scene_buffer_set_blur(snapshot_buffer, scene_buffer->blur);
+		wlr_scene_buffer_set_blur_region(snapshot_buffer,
+										 &scene_buffer->blur_region);
 
 		if (scene_surface != NULL && scene_surface->surface->buffer != NULL) {
 			wlr_scene_buffer_set_buffer(snapshot_buffer,
@@ -333,6 +338,10 @@ bool scene_node_snapshot(struct wlr_scene_node *node, int32_t lx, int32_t ly,
 		} else {
 			wlr_scene_buffer_set_buffer(snapshot_buffer, scene_buffer->buffer);
 		}
+		break;
+	case WLR_SCENE_NODE_DECORATION:
+	case WLR_SCENE_NODE_SHADOW:
+		/* Like rects, borders and shadows are not part of the snapshot. */
 		break;
 	}
 

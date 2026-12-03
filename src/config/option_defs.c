@@ -312,6 +312,42 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->focus_cross_tag = atoi(value);
 	} else if (strcmp(key, "view_current_to_back") == 0) {
 		config->view_current_to_back = atoi(value);
+	} else if (strcmp(key, "blur") == 0) {
+		config->blur = atoi(value);
+	} else if (strcmp(key, "blur_layer") == 0) {
+		config->blur_layer = atoi(value);
+	} else if (strcmp(key, "blur_optimized") == 0) {
+		config->blur_optimized = atoi(value);
+	} else if (strcmp(key, "border_radius") == 0) {
+		config->border_radius = atoi(value);
+	} else if (strcmp(key, "blur_params_num_passes") == 0) {
+		config->blur_params.num_passes = atoi(value);
+	} else if (strcmp(key, "blur_params_radius") == 0) {
+		config->blur_params.radius = atoi(value);
+	} else if (strcmp(key, "blur_params_noise") == 0) {
+		config->blur_params.noise = atof(value);
+	} else if (strcmp(key, "blur_params_brightness") == 0) {
+		config->blur_params.brightness = atof(value);
+	} else if (strcmp(key, "blur_params_contrast") == 0) {
+		config->blur_params.contrast = atof(value);
+	} else if (strcmp(key, "blur_params_saturation") == 0) {
+		config->blur_params.saturation = atof(value);
+	} else if (strcmp(key, "shadows") == 0) {
+		config->shadows = atoi(value);
+	} else if (strcmp(key, "shadow_only_floating") == 0) {
+		config->shadow_only_floating = atoi(value);
+	} else if (strcmp(key, "layer_shadows") == 0) {
+		config->layer_shadows = atoi(value);
+	} else if (strcmp(key, "shadows_size") == 0) {
+		config->shadows_size = atoi(value);
+	} else if (strcmp(key, "shadows_blur") == 0) {
+		config->shadows_blur = atof(value);
+	} else if (strcmp(key, "shadows_position_x") == 0) {
+		config->shadows_position_x = atoi(value);
+	} else if (strcmp(key, "shadows_position_y") == 0) {
+		config->shadows_position_y = atoi(value);
+	} else if (strcmp(key, "sdr_nits") == 0) {
+		config->sdr_nits = atof(value);
 	} else if (strcmp(key, "single_scratchpad") == 0) {
 		config->single_scratchpad = atoi(value);
 	} else if (strcmp(key, "xwayland_persistence") == 0) {
@@ -336,10 +372,14 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->auto_reload_config = atoi(value);
 	} else if (strcmp(key, "no_border_when_single") == 0) {
 		config->no_border_when_single = atoi(value);
+	} else if (strcmp(key, "no_radius_when_single") == 0) {
+		config->no_radius_when_single = atoi(value);
 	} else if (strcmp(key, "monocle_no_border") == 0) {
 		config->monocle_no_border = atoi(value);
 	} else if (strcmp(key, "monocle_no_gap") == 0) {
 		config->monocle_no_gap = atoi(value);
+	} else if (strcmp(key, "monocle_no_radius") == 0) {
+		config->monocle_no_radius = atoi(value);
 	} else if (strcmp(key, "snap_distance") == 0) {
 		config->snap_distance = atoi(value);
 	} else if (strcmp(key, "enable_floating_snap") == 0) {
@@ -1069,6 +1109,17 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		} else {
 			convert_hex_to_rgba(config->rootcolor, color);
 		}
+	} else if (strcmp(key, "shadows_color") == 0) {
+		int64_t color = parse_color(value);
+		if (color == -1) {
+			mango_error(false, WLR_ERROR,
+						"Invalid shadows_color "
+						"format: \033[1m\033[31m%s\033[0m\n",
+						value);
+			return false;
+		} else {
+			convert_hex_to_rgba(config->shadowscolor, color);
+		}
 	} else if (strcmp(key, "dim_enable") == 0) {
 		config->dim_enable = atoi(value);
 	} else if (strcmp(key, "dim_focused_color") == 0) {
@@ -1450,7 +1501,9 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->animation_type_open = ANIM_TYPE_UNSET;
 		rule->animation_type_close = ANIM_TYPE_UNSET;
 		rule->shield_when_capture = 0;
+		rule->no_blur = 0;
 		rule->no_animation = 0;
+		rule->no_shadow = 0;
 
 		bool parse_error = false;
 		char *token = strtok(value, ",");
@@ -1473,6 +1526,10 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 						animation_type_from_string(val);
 				} else if (strcmp(key, "shield_when_capture") == 0) {
 					rule->shield_when_capture = CLAMP_INT(atoi(val), 0, 1);
+				} else if (strcmp(key, "no_blur") == 0) {
+					rule->no_blur = CLAMP_INT(atoi(val), 0, 1);
+				} else if (strcmp(key, "no_shadow") == 0) {
+					rule->no_shadow = CLAMP_INT(atoi(val), 0, 1);
 				} else if (strcmp(key, "no_animation") == 0) {
 					rule->no_animation = CLAMP_INT(atoi(val), 0, 1);
 				} else {
@@ -1525,6 +1582,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->ismaximizescreen = -1;
 		rule->isfakefullscreen = -1;
 		rule->no_border = -1;
+		rule->no_shadow = -1;
+		rule->no_radius = -1;
 		rule->no_animation = -1;
 		rule->isopensilent = -1;
 		rule->istagsilent = -1;
@@ -1548,6 +1607,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->force_tearing = -1;
 		rule->no_swallow = -1;
 		rule->confine_pointer = -1;
+		rule->no_blur = -1;
 		rule->no_focus = -1;
 		rule->no_fade_in = -1;
 		rule->no_fade_out = -1;
@@ -1622,6 +1682,12 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->height = atof(val);
 				} else if (strcmp(key, "no_border") == 0) {
 					rule->no_border = atoi(val);
+				} else if (strcmp(key, "no_shadow") == 0) {
+					rule->no_shadow = atoi(val);
+				} else if (strcmp(key, "no_radius") == 0) {
+					rule->no_radius = atoi(val);
+				} else if (strcmp(key, "no_blur") == 0) {
+					rule->no_blur = atoi(val);
 				} else if (strcmp(key, "no_animation") == 0) {
 					rule->no_animation = atoi(val);
 				} else if (strcmp(key, "is_open_silent") == 0) {
@@ -2564,8 +2630,10 @@ void set_value_default() {
 	config.allow_lock_transparent = 0;
 	config.auto_reload_config = 1;
 	config.no_border_when_single = 0;
+	config.no_radius_when_single = 0;
 	config.monocle_no_border = 0;
 	config.monocle_no_gap = 0;
+	config.monocle_no_radius = 0;
 	config.snap_distance = 30;
 	config.drag_tile_to_tile = 1;
 	config.enable_floating_snap = 0;
@@ -2649,6 +2717,28 @@ void set_value_default() {
 	config.trackpad_click_method = LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
 	config.trackpad_send_events_mode = LIBINPUT_CONFIG_SEND_EVENTS_ENABLED;
 
+	config.blur = 0;
+	config.blur_layer = 0;
+	config.blur_optimized = 1;
+	config.border_radius = 0;
+	config.blur_params.num_passes = 1;
+	config.blur_params.radius = 5;
+	config.blur_params.noise = 0.02f;
+	config.blur_params.brightness = 0.9f;
+	config.blur_params.contrast = 0.9f;
+	config.blur_params.saturation = 1.2f;
+	config.shadows = 0;
+	config.shadow_only_floating = 1;
+	config.layer_shadows = 0;
+	config.shadows_size = 10;
+	config.shadows_blur = 15.0f;
+	config.shadows_position_x = 0;
+	config.shadows_position_y = 0;
+	config.shadowscolor[0] = 0.0f;
+	config.shadowscolor[1] = 0.0f;
+	config.shadowscolor[2] = 0.0f;
+	config.shadowscolor[3] = 1.0f;
+	config.sdr_nits = 203.0f;
 	config.focused_opacity = 1.0f;
 	config.unfocused_opacity = 1.0f;
 
@@ -2933,6 +3023,9 @@ void override_config(void) {
 		CLAMP_INT(config.no_border_when_single, 0, 1);
 	config.monocle_no_border = CLAMP_INT(config.monocle_no_border, 0, 1);
 	config.monocle_no_gap = CLAMP_INT(config.monocle_no_gap, 0, 1);
+	config.no_radius_when_single =
+		CLAMP_INT(config.no_radius_when_single, 0, 1);
+	config.monocle_no_radius = CLAMP_INT(config.monocle_no_radius, 0, 1);
 	config.monocle_right_button_close =
 		CLAMP_INT(config.monocle_right_button_close, 0, 1);
 	config.cursor_hide_timeout =
@@ -3030,6 +3123,32 @@ void override_config(void) {
 	config.group_bar_button_margin =
 		CLAMP_INT(config.group_bar_button_margin, 0, 50);
 	config.smartgaps = CLAMP_INT(config.smartgaps, 0, 1);
+	config.blur = CLAMP_INT(config.blur, 0, 1);
+	config.blur_layer = CLAMP_INT(config.blur_layer, 0, 1);
+	config.blur_optimized = CLAMP_INT(config.blur_optimized, 0, 1);
+	config.border_radius = CLAMP_INT(config.border_radius, 0, 100);
+	/* Each pass doubles the blur size and the damage margin
+	 * (2 * radius * 2^passes px): past 8 it is the whole screen anyway. */
+	config.blur_params.num_passes =
+		CLAMP_INT(config.blur_params.num_passes, 0, 8);
+	config.blur_params.radius = CLAMP_INT(config.blur_params.radius, 0, 100);
+	config.blur_params.noise = CLAMP_FLOAT(config.blur_params.noise, 0, 1);
+	config.blur_params.brightness =
+		CLAMP_FLOAT(config.blur_params.brightness, 0, 2);
+	config.blur_params.contrast =
+		CLAMP_FLOAT(config.blur_params.contrast, 0, 2);
+	config.blur_params.saturation =
+		CLAMP_FLOAT(config.blur_params.saturation, 0, 2);
+	config.shadows = CLAMP_INT(config.shadows, 0, 1);
+	config.shadow_only_floating = CLAMP_INT(config.shadow_only_floating, 0, 1);
+	config.layer_shadows = CLAMP_INT(config.layer_shadows, 0, 1);
+	config.shadows_size = CLAMP_INT(config.shadows_size, 0, 100);
+	config.shadows_blur = CLAMP_FLOAT(config.shadows_blur, 0.0f, 100.0f);
+	config.shadows_position_x =
+		CLAMP_INT(config.shadows_position_x, -1000, 1000);
+	config.shadows_position_y =
+		CLAMP_INT(config.shadows_position_y, -1000, 1000);
+	config.sdr_nits = CLAMP_FLOAT(config.sdr_nits, 80.0f, 1000.0f);
 	config.focused_opacity = CLAMP_FLOAT(config.focused_opacity, 0.0f, 1.0f);
 	config.unfocused_opacity =
 		CLAMP_FLOAT(config.unfocused_opacity, 0.0f, 1.0f);

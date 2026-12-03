@@ -7,11 +7,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#if defined(__has_include) && __has_include(<scenefx/types/wlr_scene.h>)
-#include <scenefx/types/wlr_scene.h>
-#else
+/* Always the vendored wlroots scene (it has blur, radius and shadows); a
+ * system scenefx must not be picked up. */
 #include <wlr/types/wlr_scene.h>
-#endif
 
 typedef struct {
 	float fg_color[4];

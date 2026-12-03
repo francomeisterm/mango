@@ -296,6 +296,13 @@ void overview_destroy_card(Client *c) {
 	c->overview_card_shield = NULL;
 }
 
+void overview_card_set_radius(Client *c, int32_t radius) {
+	struct ov_card_surface *entry;
+	wl_list_for_each(entry, &c->ov_card_surfaces, link)
+		wlr_scene_buffer_set_radius(entry->buffer, (float)radius,
+									(float)radius);
+}
+
 // Entering overview: saves and disables the real scene_surface tree and builds
 // an independent card tree to display content.
 void overview_backup_surface(Client *c) {

@@ -53,6 +53,86 @@ bool client_is_ignore_output_clip(Client *c) {
 			!c->animation.tagouting);
 }
 
+static bool client_no_radius_active(const Client *c) {
+	if (!c || !c->mon)
+		return false;
+
+	if (c->no_radius || c->isfullscreen ||
+		(config.no_radius_when_single && c->mon->visible_tiling_clients == 1))
+		return true;
+
+	return config.monocle_no_radius && ISFAKETILED(c) && !c->mon->isoverview &&
+		   is_monocle_layout(c->mon);
+}
+
+int32_t client_corner_radius(Client *c) {
+	if (!c || config.border_radius <= 0 || client_no_radius_active(c))
+		return 0;
+	return config.border_radius;
+}
+
+void color_premultiply(const float in[4], float alpha, float out[4]) {
+	float a = in[3] * alpha;
+	out[0] = in[0] * a;
+	out[1] = in[1] * a;
+	out[2] = in[2] * a;
+	out[3] = a;
+}
+
+void client_update_output_clip(Client *c) {
+	if (!c || !c->scene)
+		return;
+	/*
+	 * The scene clips the whole client tree (surface, border, shadow, dim) to
+	 * the monitor, so a window that hangs off the screen edge keeps its
+	 * rounded corners and full border off-screen instead of getting square or
+	 * notched corners at the edge. Hit testing honours the same box (see
+	 * src/common/scene_node.c).
+	 */
+	struct wlr_box box = {0};
+	if (c->mon && !client_is_ignore_output_clip(c) && !c->ov_card_tree)
+		box = c->mon->m;
+	wlr_scene_node_info_set_output_box(&c->scene->node, &box);
+}
+
+struct client_surface_effect_data {
+	Client *client;
+	struct wlr_surface *main_surface;
+	float radius;
+	bool blur;
+};
+
+static void scene_buffer_apply_surface_effects(struct wlr_scene_buffer *buffer,
+											   int32_t sx, int32_t sy,
+											   void *data) {
+	struct client_surface_effect_data *effects = data;
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene_surface)
+		return;
+	struct wlr_surface *surface = scene_surface->surface;
+	if (wlr_xdg_popup_try_from_wlr_surface(surface) != NULL)
+		return;
+	wlr_scene_buffer_set_radius(buffer, effects->radius, effects->radius);
+	/* Like main, only the toplevel surface blurs what is behind the window;
+	 * the blur covers its translucent part, minus the rounded corners. */
+	wlr_scene_buffer_set_blur(buffer,
+							  effects->blur && surface == effects->main_surface);
+}
+
+void client_apply_surface_effects(Client *c) {
+	if (!c || !c->scene_surface || !client_surface(c))
+		return;
+	struct client_surface_effect_data data = {
+		.client = c,
+		.main_surface = client_surface(c),
+		.radius = (float)client_corner_radius(c),
+		.blur = config.blur && !c->no_blur,
+	};
+	wlr_scene_node_for_each_buffer(&c->scene_surface->node,
+								   scene_buffer_apply_surface_effects, &data);
+}
+
 struct ivec2 compute_edge_offsets(Client *c) {
 	struct ivec2 offsets = {0};
 	if (client_is_ignore_output_clip(c))
@@ -308,10 +388,13 @@ void buffer_set_effect(Client *c, BufferData data) {
 	if (c == server.grab_client)
 		data.should_scale = false;
 
-	/* Overview content is shown by the independent card tree; no effects are
-	 * applied to the real tree. */
-	if (c->ov_card_tree)
+	client_apply_surface_effects(c);
+
+	/* Overview cards get rounded corners directly. */
+	if (c->ov_card_tree) {
+		overview_card_set_radius(c, client_corner_radius(c));
 		return;
+	}
 
 	wlr_scene_node_for_each_buffer(&c->scene_surface->node,
 								   scene_buffer_apply_effect, &data);
@@ -483,6 +566,7 @@ void client_draw_dim(Client *c, struct ivec2 clip_box) {
 		return;
 	}
 
+	mango_dim_node_set_radius(c->dim_node, client_corner_radius(c));
 	mango_dim_node_set_enabled(c->dim_node, true);
 	mango_dim_node_set_box(c->dim_node, dim_x, dim_y, dim_width, dim_height);
 }
@@ -558,76 +642,81 @@ void client_draw_split_border(Client *c, bool hit_no_border,
 								border_right_y);
 }
 void client_draw_border(Client *c, struct ivec2 offsets) {
-	if (c->iskilling || !client_surface(c)->mapped)
+	if (!c || c->iskilling || !client_surface(c)->mapped)
+		return;
+
+	client_update_output_clip(c);
+	if (!c->border)
 		return;
 
 	if (c->isfullscreen) {
-		for (int32_t i = 0; i < 4; i++) {
-			if (c->border[i]->node.enabled) {
-				wlr_scene_node_set_enabled(&c->splitindicator[0]->node, false);
-				wlr_scene_node_set_enabled(&c->splitindicator[1]->node, false);
-				wlr_scene_node_set_enabled(&c->border[i]->node, false);
-				wlr_scene_node_set_position(&c->scene_surface->node, 0, 0);
-			}
+		if (c->border->node.enabled) {
+			wlr_scene_node_set_enabled(&c->splitindicator[0]->node, false);
+			wlr_scene_node_set_enabled(&c->splitindicator[1]->node, false);
+			wlr_scene_node_set_enabled(&c->border->node, false);
+			wlr_scene_node_set_position(&c->scene_surface->node, 0, 0);
 		}
 		return;
-	} else {
-		for (int32_t i = 0; i < 4; i++) {
-			if (!c->border[i]->node.enabled)
-				wlr_scene_node_set_enabled(&c->border[i]->node, true);
-		}
+	} else if (!c->border->node.enabled) {
+		wlr_scene_node_set_enabled(&c->border->node, true);
 	}
 
 	bool hit_no_border = check_hit_no_border(c);
 	client_draw_split_border(c, hit_no_border, offsets);
 
-	struct wlr_box fullgeom = c->animation.current;
+	/*
+	 * One decoration node draws the whole frame: its box is the window
+	 * including the border, the border band is drawn inside it, and the
+	 * corners are rounded with the content radius as the inner radius (the
+	 * outer edge is radius + border width). Parts that hang off the monitor
+	 * are clipped by the client tree's output box.
+	 */
+	struct wlr_box cur = c->animation.current;
 	int32_t bw = (int32_t)c->bw;
-	int32_t left = offsets.x, right = offsets.width, top = offsets.y,
-			bottom = offsets.height;
-
-	int32_t border_up_width = GEZERO(fullgeom.width - left - right);
-	int32_t border_up_height =
-		GEZERO(bw - top - GEZERO(bottom + bw - fullgeom.height));
-
-	int32_t border_down_width = GEZERO(fullgeom.width - left - right);
-	int32_t border_down_height =
-		GEZERO(bw - bottom - GEZERO(top + bw - fullgeom.height));
-
-	int32_t border_left_width =
-		GEZERO(bw - left - GEZERO(right + bw - fullgeom.width));
-	int32_t border_left_height = GEZERO(fullgeom.height - top - bottom);
-
-	int32_t border_right_width =
-		GEZERO(bw - right - GEZERO(left + bw - fullgeom.width));
-	int32_t border_right_height = GEZERO(fullgeom.height - top - bottom);
-
-	int32_t border_up_x = GEZERO(left);
-	int32_t border_up_y = GEZERO(top);
-
-	int32_t border_down_x = GEZERO(left);
-	int32_t border_down_y =
-		GEZERO(fullgeom.height - bw) + GEZERO(top + bw - fullgeom.height);
-
-	int32_t border_left_x = GEZERO(left);
-	int32_t border_left_y = GEZERO(top);
-
-	int32_t border_right_x =
-		GEZERO(fullgeom.width - bw) + GEZERO(left + bw - fullgeom.width);
-	int32_t border_right_y = GEZERO(top);
-
 	wlr_scene_node_set_position(&c->scene_surface->node, c->bw, c->bw);
-	set_rect_size(c->border[0], border_up_width, border_up_height);
-	set_rect_size(c->border[1], border_down_width, border_down_height);
-	set_rect_size(c->border[2], border_left_width, border_left_height);
-	set_rect_size(c->border[3], border_right_width, border_right_height);
-	wlr_scene_node_set_position(&c->border[0]->node, border_up_x, border_up_y);
-	wlr_scene_node_set_position(&c->border[2]->node, border_left_x,
-								border_left_y);
-	wlr_scene_node_set_position(&c->border[1]->node, border_down_x,
-								border_down_y);
-	wlr_scene_node_set_position(&c->border[3]->node, border_right_x,
-								border_right_y);
+	wlr_scene_node_set_position(&c->border->node, 0, 0);
+	wlr_scene_decoration_set_size(c->border, GEZERO(cur.width),
+								  GEZERO(cur.height));
+	/* The renderer draws at least one pixel once the border is enabled. */
+	wlr_scene_decoration_set_border_enable(c->border, bw > 0);
+	if (bw > 0)
+		wlr_scene_decoration_set_border_width(c->border, bw);
+	wlr_scene_decoration_set_border_radius(c->border, client_corner_radius(c));
+}
+
+void client_draw_shadow(Client *c, struct ivec2 offsets) {
+	(void)offsets;
+	if (!c || !c->shadow || !c->border || c->iskilling ||
+		!client_surface(c)->mapped)
+		return;
+
+	bool enabled = config.shadows && !c->no_shadow && !c->isfullscreen &&
+				   (c->isfloating || !config.shadow_only_floating) &&
+				   c->border->node.enabled;
+	if (!enabled) {
+		if (c->shadow->node.enabled)
+			wlr_scene_node_set_enabled(&c->shadow->node, false);
+		return;
+	}
+
+	/* The shadow is the window box grown by shadows_size, offset by
+	 * shadows_position, blurred with shadows_blur; wlroots cuts the window
+	 * itself out of it, so translucent windows do not show it. */
+	struct wlr_box cur = c->animation.current;
+	double size = config.shadows_size;
+	double offset[2] = {config.shadows_position_x, config.shadows_position_y};
+	float color[4];
+	float alpha = c->effect_alpha > 0.0f ? c->effect_alpha : 0.0f;
+	color_premultiply(config.shadowscolor, alpha, color);
+
+	wlr_scene_node_set_position(&c->shadow->node, offset[0] - size,
+								offset[1] - size);
+	wlr_scene_shadow_set_properties(
+		c->shadow, GEZERO(cur.width) + 2.0 * size,
+		GEZERO(cur.height) + 2.0 * size, true, false, size,
+		config.shadows_blur, offset, color);
+	if (!c->shadow->node.enabled)
+		wlr_scene_node_set_enabled(&c->shadow->node, true);
 }
 struct ivec2 clip_to_hide(Client *c, struct wlr_box *clip_box,
 						  struct ivec2 offsets) {
@@ -935,6 +1024,26 @@ static bool client_clip_surface_to_monitor(Client *c, struct wlr_box *clip) {
 	return wlr_box_intersection(clip, clip, &monitor_clip);
 }
 
+/*
+ * clip_to_hide() and client_clip_surface_to_monitor() crop the surface at the
+ * monitor edges. When the client tree carries an output box
+ * (client_update_output_clip), the scene clips it to the monitor already, so
+ * give the surface its cropped part back: a window hanging off an edge then
+ * keeps its rounded corners off-screen instead of drawing them at the edge.
+ */
+static void client_uncrop_surface_clip(Client *c, struct wlr_box *clip,
+									   const struct wlr_box *clip_box,
+									   struct ivec2 crop) {
+	if (wlr_box_empty(&c->scene->node.info.output_box))
+		return;
+	*clip = (struct wlr_box){
+		.x = clip_box->x - crop.x,
+		.y = clip_box->y - crop.y,
+		.width = clip_box->width + crop.x + crop.width,
+		.height = clip_box->height + crop.y + crop.height,
+	};
+}
+
 void client_set_clip(Client *c, float factor) {
 	if (c->iskilling || !client_surface(c)->mapped)
 		return;
@@ -963,6 +1072,7 @@ void client_set_clip(Client *c, float factor) {
 
 		/* Decorations are drawn against the card geometry. */
 		client_draw_border(c, offsets);
+		client_draw_shadow(c, offsets);
 		client_draw_group_bar(c, offsets);
 		client_draw_tabbar(c, offsets);
 		client_draw_shield(c, surface_clip_offset);
@@ -972,6 +1082,7 @@ void client_set_clip(Client *c, float factor) {
 		if (config.title_message_bar_height > 0 && is_overcircle_mode(c->mon) &&
 			c == c->mon->sel)
 			title_message_bar_update_geometry(c->mon);
+		overview_card_set_radius(c, client_corner_radius(c));
 		return;
 	}
 
@@ -994,6 +1105,7 @@ void client_set_clip(Client *c, float factor) {
 		surface_clip_offset = clip_to_hide(c, &clip_box, offsets);
 
 		client_draw_border(c, offsets);
+		client_draw_shadow(c, offsets);
 		client_draw_group_bar(c, offsets);
 		client_draw_tabbar(c, offsets);
 		client_draw_shield(c, surface_clip_offset);
@@ -1021,6 +1133,8 @@ void client_set_clip(Client *c, float factor) {
 				client_update_visibility(c);
 				return;
 			}
+			client_uncrop_surface_clip(c, &surface_clip, &clip_box,
+									   surface_clip_offset);
 			client_set_surface_clip(c, &surface_clip);
 		}
 
@@ -1049,6 +1163,7 @@ void client_set_clip(Client *c, float factor) {
 	surface_clip_offset = clip_to_hide(c, &clip_box, offsets);
 
 	client_draw_border(c, offsets);
+	client_draw_shadow(c, offsets);
 	client_draw_group_bar(c, offsets);
 	client_draw_tabbar(c, offsets);
 	client_draw_shield(c, surface_clip_offset);
@@ -1080,6 +1195,8 @@ void client_set_clip(Client *c, float factor) {
 			client_update_visibility(c);
 			return;
 		}
+		client_uncrop_surface_clip(c, &surface_clip, &clip_box,
+								   surface_clip_offset);
 		client_set_surface_clip(c, &surface_clip);
 		if (defer_surface_show) {
 			c->is_surface_hidden = false;
@@ -1630,10 +1747,13 @@ void resize(Client *c, struct wlr_box geo, ResizeOpts opts) {
 		client_draw_group_bar(c, offsets);
 		client_draw_tabbar(c, offsets);
 
+		client_draw_shadow(c, offsets);
+
 		struct ivec2 surface_clip_offset = clip_to_hide(c, &clip, offsets);
 		client_draw_shield(c, surface_clip_offset);
 		client_draw_dim(c, surface_clip_offset);
 
+		client_apply_surface_effects(c);
 		if (client_is_x11(c))
 			client_update_xwayland_clip(c, &clip);
 		else
@@ -1694,8 +1814,10 @@ bool client_draw_fadeout_frame(Client *c) {
 }
 
 void client_set_focused_opacity_animation(Client *c) {
-	for (int32_t i = 0; i < 4; i++)
-		wlr_scene_node_lower_to_bottom(&c->border[i]->node);
+	if (c->border)
+		wlr_scene_node_lower_to_bottom(&c->border->node);
+	if (c->shadow)
+		wlr_scene_node_lower_to_bottom(&c->shadow->node);
 
 	if (!config.animations) {
 		client_update_border_color(c);
@@ -1764,8 +1886,8 @@ bool client_step_focus_animation(Client *c, double linear_progress) {
 }
 
 void client_set_unfocused_opacity_animation(Client *c) {
-	for (int32_t i = 0; i < 4; i++)
-		wlr_scene_node_raise_to_top(&c->border[i]->node);
+	if (c->border)
+		wlr_scene_node_raise_to_top(&c->border->node);
 	if (!config.animations) {
 		client_update_border_color(c);
 		return;
@@ -1776,6 +1898,7 @@ void client_set_unfocused_opacity_animation(Client *c) {
 
 bool client_set_focus_opacity(Client *c) {
 	float *border_color = get_border_color(c);
+	c->effect_alpha = 1.0f;
 	if (c->isfullscreen) {
 		c->opacity_animation.running = false;
 		client_set_opacity(c, 1);
@@ -1800,6 +1923,7 @@ bool client_set_focus_opacity(Client *c) {
 				: c->unfocused_opacity;
 		float target_opacity = percent * (1.0 - config.fadein_begin_opacity) +
 							   config.fadein_begin_opacity;
+		c->effect_alpha = percent;
 
 		if (config.animations && c->opacity_animation.running) {
 			int32_t focus_passed =

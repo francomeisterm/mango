@@ -160,6 +160,12 @@ static bool scene_node_search(struct wlr_scene_node *node, double px, double py,
 	}
 
 	if (node->type == WLR_SCENE_NODE_TREE) {
+		/* The scene clips this tree to its output box (layout coordinates);
+		 * whatever it hides must not take input either. */
+		const struct wlr_box *clip = &node->info.output_box;
+		if (!wlr_box_empty(clip) && !wlr_box_contains_point(clip, px, py)) {
+			return false;
+		}
 		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
 		struct wlr_scene_node *child;
 		wl_list_for_each_reverse(child, &tree->children, link) {

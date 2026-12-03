@@ -71,7 +71,10 @@ struct Client {
 		drag_begin_geom; /* layout-relative, includes border */
 	Monitor *mon;
 	struct wlr_scene_tree *scene;
-	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
+	/* Rounded border frame; its box is the whole window including borders.
+	 * The shadow is its sibling, as wlroots requires. */
+	struct wlr_scene_decoration *border;
+	struct wlr_scene_shadow *shadow;
 	struct wlr_scene_rect *shield;
 	struct wlr_scene_rect *droparea;
 	struct wlr_scene_rect *splitindicator[4];
@@ -165,6 +168,11 @@ struct Client {
 	int32_t iscustom_scroller_proportion_single;
 	int32_t isglobal;
 	int32_t no_border;
+	int32_t no_shadow;
+	int32_t no_radius;
+	int32_t no_blur;
+	/* Fade-in progress of the open animation, applied to the shadow. */
+	float effect_alpha;
 	int32_t no_animation;
 	int32_t isopensilent;
 	int32_t istagsilent;

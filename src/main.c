@@ -64,6 +64,7 @@
 #include <wlr/types/wlr_drm.h>
 #include <wlr/types/wlr_drm_lease_v1.h>
 #include <wlr/types/wlr_export_dmabuf_v1.h>
+#include <wlr/types/wlr_ext_background_effect_v1.h>
 #include <wlr/types/wlr_ext_data_control_v1.h>
 #include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
@@ -578,6 +579,12 @@ void setup(void) {
 		}
 	}
 
+	/* Blur, rounded corners and shadows come from the vendored wlroots scene.
+	 * Clients (e.g. shells) can ask for blur behind a region of their surface
+	 * with ext-background-effect-v1, whatever blur/blur_layer say. */
+	wlr_ext_background_effect_manager_v1_create(
+		server.display, 1, EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
+
 	wlr_color_representation_manager_v1_create_with_renderer(server.display, 1,
 															 server.renderer);
 
@@ -700,6 +707,9 @@ void setup(void) {
 	wl_list_init(&server.focus_stack);
 	wl_list_init(&server.fadeout_clients);
 	wl_list_init(&server.fadeout_layers);
+
+	/* Scene blur style, from the config. */
+	reset_blur_params();
 
 	server.idle_notifier = wlr_idle_notifier_v1_create(server.display);
 

@@ -5,12 +5,6 @@
 #include <string.h>
 #include <wlr/interfaces/wlr_buffer.h>
 
-#if defined(__has_include) && __has_include(<scenefx/types/fx/clipped_region.h>)
-#include <scenefx/types/fx/clipped_region.h>
-#define DIM_NODE_CORNER_RADIUS 1
-#else
-#define DIM_NODE_CORNER_RADIUS 0
-#endif
 
 static void dim_buffer_destroy(struct wlr_buffer *wlr_buffer) {
 	struct mango_dim_buffer *buf = wl_container_of(wlr_buffer, buf, base);
@@ -148,7 +142,6 @@ void mango_dim_node_set_color(MangoDimNode *node, const float color[4]) {
 }
 
 void mango_dim_node_set_radius(MangoDimNode *node, int32_t radius) {
-#if DIM_NODE_CORNER_RADIUS
 	if (!node) {
 		return;
 	}
@@ -156,9 +149,8 @@ void mango_dim_node_set_radius(MangoDimNode *node, int32_t radius) {
 	if (radius < 0) {
 		radius = 0;
 	}
-	wlr_scene_buffer_set_corner_radii(node->scene_buffer,
-									  corner_radii_all(radius));
-#endif
+	wlr_scene_buffer_set_radius(node->scene_buffer, (float)radius,
+								(float)radius);
 }
 
 void mango_dim_node_set_box(MangoDimNode *node, int32_t x, int32_t y,

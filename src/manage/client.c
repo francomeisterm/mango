@@ -374,9 +374,13 @@ void client_send_close(Client *c) {
 }
 
 void client_set_border_color(Client *c, const float color[4]) {
-	int32_t i;
-	for (i = 0; i < 4; i++)
-		wlr_scene_rect_set_color(c->border[i], color);
+	if (!c->border)
+		return;
+	float premultiplied[4];
+	color_premultiply(color, 1.0f, premultiplied);
+	wlr_scene_decoration_set_border_color(c->border, premultiplied,
+										  premultiplied, premultiplied,
+										  premultiplied);
 }
 
 void client_set_state_colors(Client *c, const float border_color[4],
@@ -1525,6 +1529,9 @@ void reset_fixed_rule_properties(Client *c) {
 	c->no_fade_out = 0;
 	c->no_force_center = 0;
 	c->no_border = client_is_unmanaged(c) || client_is_x11_popup(c);
+	c->no_shadow = 0;
+	c->no_radius = 0;
+	c->no_blur = 0;
 	c->no_animation = 0;
 	c->isopensilent = 0;
 	c->istagsilent = 0;
@@ -1557,6 +1564,9 @@ void apply_fixed_rule_properties(Client *c, const ConfigWinRule *r) {
 	APPLY_INT_PROP(c, r, no_force_center);
 	APPLY_INT_PROP(c, r, stayfocused);
 	APPLY_INT_PROP(c, r, no_border);
+	APPLY_INT_PROP(c, r, no_shadow);
+	APPLY_INT_PROP(c, r, no_radius);
+	APPLY_INT_PROP(c, r, no_blur);
 	APPLY_INT_PROP(c, r, no_animation);
 	APPLY_INT_PROP(c, r, isopensilent);
 	APPLY_INT_PROP(c, r, istagsilent);
@@ -2212,6 +2222,10 @@ void init_client_properties(Client *c) {
 	c->no_fade_out = 0;
 	c->no_force_center = 0;
 	c->no_border = 0;
+	c->no_shadow = 0;
+	c->no_radius = 0;
+	c->no_blur = 0;
+	c->effect_alpha = 1.0f;
 	c->no_size_hint = 0;
 	c->ignore_maximize = 1;
 	c->ignore_minimize = 1;
@@ -2383,11 +2397,16 @@ void handle_client_map(struct wl_listener *listener, void *data) {
 		return;
 	// extra node
 
-	for (i = 0; i < 4; i++) {
-		c->border[i] = wlr_scene_rect_create(c->scene, 0, 0,
-											 c->isurgent ? config.urgentcolor
-														 : config.bordercolor);
-	}
+	/* Rounded border frame and its shadow (siblings, the shadow follows the
+	 * decoration's radius and is cut out where the window is). */
+	c->border = wlr_scene_decoration_create(c->scene, c, 0, 0);
+	wlr_scene_decoration_set_border_enable(c->border, true);
+	client_set_border_color(c,
+							c->isurgent ? config.urgentcolor : config.bordercolor);
+	wlr_scene_node_lower_to_bottom(&c->border->node);
+	c->shadow = wlr_scene_shadow_create(c->scene, c->border);
+	wlr_scene_node_set_enabled(&c->shadow->node, false);
+	wlr_scene_node_lower_to_bottom(&c->shadow->node);
 
 	for (i = 0; i < 2; i++) {
 		c->splitindicator[i] = wlr_scene_rect_create(
@@ -2499,6 +2518,11 @@ void handle_client_commit(struct wl_listener *listener, void *data) {
 
 	if (client_is_parked(c))
 		return;
+
+	/* New subsurfaces start without radius/blur; wlroots does not reset them
+	 * on commit (see subprojects/wlroots/types/scene/surface.c). */
+	if (c->border && !c->iskilling && client_surface(c)->mapped)
+		client_apply_surface_effects(c);
 
 	if (!c || c->iskilling || c->animation.tagouting || c->animation.tagouted ||
 		c->animation.tagining)

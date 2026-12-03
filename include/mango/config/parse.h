@@ -166,6 +166,8 @@ typedef struct {
 	int32_t animation_type_open;
 	int32_t animation_type_close;
 	int32_t no_border;
+	int32_t no_shadow;
+	int32_t no_radius;
 	int32_t no_animation;
 	int32_t isopensilent;
 	int32_t istagsilent;
@@ -198,6 +200,7 @@ typedef struct {
 	int32_t force_tearing;
 	int32_t no_swallow;
 	int32_t confine_pointer;
+	int32_t no_blur;
 	float focused_opacity;
 	float unfocused_opacity;
 	float scroller_proportion_single;
@@ -259,7 +262,9 @@ typedef struct {
 	int32_t animation_type_open;
 	int32_t animation_type_close;
 	int32_t shield_when_capture;
+	int32_t no_blur;
 	int32_t no_animation;
+	int32_t no_shadow;
 } ConfigLayerRule;
 
 typedef struct {
@@ -403,8 +408,10 @@ typedef struct {
 	int32_t focus_cross_tag;
 	int32_t view_current_to_back;
 	int32_t no_border_when_single;
+	int32_t no_radius_when_single;
 	int32_t monocle_no_border;
 	int32_t monocle_no_gap;
+	int32_t monocle_no_radius;
 	int32_t snap_distance;
 	int32_t enable_floating_snap;
 	int32_t float_full_to_top;
@@ -518,6 +525,28 @@ typedef struct {
 	int32_t touch_enable_mouse_emulation;
 
 	/* window effects */
+	int32_t blur;
+	int32_t blur_layer;
+	int32_t blur_optimized; /* accepted, no effect: see PATCHES.md */
+	int32_t border_radius;
+	struct {
+		int32_t num_passes;
+		int32_t radius;
+		float noise;
+		float brightness;
+		float contrast;
+		float saturation;
+	} blur_params;
+	int32_t shadows;
+	int32_t shadow_only_floating;
+	int32_t layer_shadows;
+	int32_t shadows_size;
+	float shadows_blur;
+	int32_t shadows_position_x;
+	int32_t shadows_position_y;
+	float shadowscolor[4];
+	/* SDR white level on HDR (PQ) outputs, in nits */
+	float sdr_nits;
 	int32_t dim_enable;
 	float dim_focused_color[4];
 	float dim_unfocused_color[4];
@@ -733,6 +762,8 @@ void set_value_default();
 void set_default_key_bindings(Config *config);
 
 bool parse_config(void);
+
+void reset_blur_params(void);
 
 void reapply_monitor_rules(void);
 

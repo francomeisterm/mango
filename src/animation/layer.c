@@ -6,6 +6,8 @@
 #include "mango/manage/layer.h"
 #include "mango/manage/monitor.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include "mango/animation/client.h"
+#include "mango/config/parse.h"
 #include <math.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
@@ -246,6 +248,110 @@ void layer_draw_shield(LayerSurface *l) {
 		wlr_scene_node_set_position(&l->shield->node, 0, 0);
 		wlr_scene_node_set_enabled(&l->shield->node, false);
 	}
+}
+
+static bool layer_effects_eligible(LayerSurface *l) {
+	if (!l || !l->layer_surface)
+		return false;
+	uint32_t layer = l->layer_surface->current.layer;
+	return layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP ||
+		   layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+}
+
+void layer_destroy_shadow(LayerSurface *l) {
+	if (l->shadow) {
+		wlr_scene_node_destroy(&l->shadow->node);
+		l->shadow = NULL;
+	}
+	if (l->shadow_anchor) {
+		wlr_scene_node_destroy(&l->shadow_anchor->node);
+		l->shadow_anchor = NULL;
+	}
+}
+
+void layer_draw_shadow(LayerSurface *l) {
+	if (!l || !l->mapped || !l->shadow || !l->shadow_anchor)
+		return;
+
+	int32_t width, height;
+	layer_actual_size(l, &width, &height);
+	if (width <= 0 || height <= 0) {
+		wlr_scene_node_set_enabled(&l->shadow->node, false);
+		return;
+	}
+
+	/* The anchor stands for the layer surface: same box, no border, only its
+	 * radius is used (for the shadow's corners and the cut-out). */
+	wlr_scene_node_set_position(&l->shadow_anchor->node, 0, 0);
+	wlr_scene_decoration_set_size(l->shadow_anchor, width, height);
+	wlr_scene_decoration_set_border_radius(l->shadow_anchor,
+										   config.border_radius);
+
+	double size = config.shadows_size;
+	double offset[2] = {config.shadows_position_x, config.shadows_position_y};
+	float color[4];
+	color_premultiply(config.shadowscolor, 1.0f, color);
+	wlr_scene_node_set_position(&l->shadow->node, offset[0] - size,
+								offset[1] - size);
+	wlr_scene_shadow_set_properties(l->shadow, width + 2.0 * size,
+									height + 2.0 * size, true, false, size,
+									config.shadows_blur, offset, color);
+	wlr_scene_node_set_enabled(&l->shadow->node, true);
+}
+
+struct layer_blur_data {
+	struct wlr_surface *main_surface;
+	bool blur;
+};
+
+static void layer_buffer_set_blur(struct wlr_scene_buffer *buffer, int32_t sx,
+								  int32_t sy, void *data) {
+	struct layer_blur_data *blur = data;
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene_surface)
+		return;
+	/* The flag blurs behind the buffer box minus its opaque region (this
+	 * wlroots has no alpha mask). Shells that want a shaped blur should use
+	 * ext-background-effect-v1 instead, which works regardless of this. */
+	wlr_scene_buffer_set_blur(buffer, blur->blur && scene_surface->surface ==
+														 blur->main_surface);
+}
+
+void layer_apply_effects(LayerSurface *l) {
+	if (!l || !l->layer_surface || !l->scene)
+		return;
+
+	bool eligible = l->mapped && layer_effects_eligible(l);
+	struct layer_blur_data blur = {
+		.main_surface = l->layer_surface->surface,
+		.blur = eligible && config.blur && config.blur_layer && !l->no_blur,
+	};
+	wlr_scene_node_for_each_buffer(&l->scene->node, layer_buffer_set_blur,
+								   &blur);
+
+	/* Like main: no shadows for panels that reserve an exclusive zone. */
+	bool want_shadow = eligible && config.shadows && config.layer_shadows &&
+					   !l->no_shadow &&
+					   l->layer_surface->current.exclusive_zone == 0;
+	if (!want_shadow) {
+		layer_destroy_shadow(l);
+		return;
+	}
+	if (!l->shadow) {
+		l->shadow_anchor = wlr_scene_decoration_create(l->scene, l, 0, 0);
+		if (!l->shadow_anchor)
+			return;
+		wlr_scene_decoration_set_border_enable(l->shadow_anchor, false);
+		wlr_scene_node_lower_to_bottom(&l->shadow_anchor->node);
+		l->shadow = wlr_scene_shadow_create(l->scene, l->shadow_anchor);
+		if (!l->shadow) {
+			layer_destroy_shadow(l);
+			return;
+		}
+		wlr_scene_node_lower_to_bottom(&l->shadow->node);
+	}
+	layer_draw_shadow(l);
 }
 
 void layer_scene_buffer_apply_effect(struct wlr_scene_buffer *buffer,
@@ -655,8 +761,10 @@ bool layer_draw_frame(LayerSurface *l) {
 		!l->no_animation) {
 		layer_animation_next_tick(l);
 		layer_draw_shield(l);
+		layer_draw_shadow(l);
 	} else {
 		layer_draw_shield(l);
+		layer_draw_shadow(l);
 		l->need_output_flush = false;
 	}
 	return true;

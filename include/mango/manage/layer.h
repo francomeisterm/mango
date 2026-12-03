@@ -16,6 +16,10 @@ typedef struct LayerSurface {
 	struct wlr_scene_tree *scene;
 	struct wlr_scene_tree *popups;
 	struct wlr_scene_rect *shield;
+	/* Borderless decoration that anchors the layer shadow (wlroots shadows
+	 * follow a decoration node). */
+	struct wlr_scene_decoration *shadow_anchor;
+	struct wlr_scene_shadow *shadow;
 	struct wlr_scene_layer_surface_v1 *scene_layer;
 	struct wl_list link;
 	struct wl_list fadeout_link;
@@ -30,6 +34,8 @@ typedef struct LayerSurface {
 	struct mango_animation animation;
 	bool dirty;
 	int32_t no_animation;
+	int32_t no_blur;
+	int32_t no_shadow;
 	int32_t animation_type_open;
 	int32_t animation_type_close;
 	bool shield_when_capture;

@@ -35,6 +35,8 @@ void overview_update_jump_label(Client *c);
 
 // Destroys the card tree and frees all surface nodes.
 void overview_destroy_card(Client *c);
+// Applies rounded corners to all buffer nodes of the card.
+void overview_card_set_radius(Client *c, int32_t radius);
 
 // Entering overview: saves and disables the real scene_surface tree and builds
 // an independent card tree to display content.

@@ -25,5 +25,9 @@ void output_state_setup_hdr(Monitor *m, bool silent,
 /* togglehdr[,on|off|toggle][,<monitor name>|all] -- apply to one output */
 bool togglehdr_output(Monitor *target, bool want);
 int32_t toggle_hdr(const Arg *arg);
+/* SDR white level (PQ reference luminance) on HDR outputs, 80-1000 nits. */
+void hdr_apply_sdr_nits(float nits);
+float hdr_get_sdr_nits(void);
+int32_t set_sdr_nits(const Arg *arg);
 
 #endif

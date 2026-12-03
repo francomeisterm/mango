@@ -311,7 +311,7 @@ void tablet_tool_motion(struct TabletTool *tool, bool change_x, bool change_y,
 	pointer_cursor_activity();
 }
 
-void handle_tablet_tool_proximity(struct wl_listener *listener, void *data) {
+void mango_handle_tablet_tool_proximity(struct wl_listener *listener, void *data) {
 	struct wlr_tablet_tool_proximity_event *event = data;
 	struct wlr_tablet_tool *wlr_tool = event->tool;
 	struct TabletTool *tool = wlr_tool->data;
@@ -359,7 +359,7 @@ void handle_tablet_tool_proximity(struct wl_listener *listener, void *data) {
 	}
 }
 
-void handle_tablet_tool_axis(struct wl_listener *listener, void *data) {
+void mango_handle_tablet_tool_axis(struct wl_listener *listener, void *data) {
 	struct wlr_tablet_tool_axis_event *event = data;
 	struct TabletTool *tool = event->tool->data;
 	if (!tool)
@@ -390,7 +390,7 @@ void handle_tablet_tool_axis(struct wl_listener *listener, void *data) {
 		mango_tablet_tool_notify_wheel(tool->tool_v2, event->wheel_delta, 0);
 }
 
-void handle_tablet_tool_button(struct wl_listener *listener, void *data) {
+void mango_handle_tablet_tool_button(struct wl_listener *listener, void *data) {
 	struct wlr_tablet_tool_button_event *event = data;
 	struct TabletTool *tool = event->tool->data;
 	if (!tool)
@@ -400,7 +400,7 @@ void handle_tablet_tool_button(struct wl_listener *listener, void *data) {
 		(enum zwp_tablet_pad_v2_button_state)event->state);
 }
 
-void handle_tablet_tool_tip(struct wl_listener *listener, void *data) {
+void mango_handle_tablet_tool_tip(struct wl_listener *listener, void *data) {
 	struct wlr_tablet_tool_tip_event *event = data;
 	struct TabletTool *tool = event->tool->data;
 	if (!tool)

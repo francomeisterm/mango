@@ -384,7 +384,7 @@ void create_standalone_keyboard(InputDevice *input_dev,
 
 	standalone_keyboard_apply_config(group, rule);
 
-	LISTEN(&keyboard->events.key, &group->key, handle_keyboard_key);
+	LISTEN(&keyboard->events.key, &group->key, mango_handle_keyboard_key);
 	LISTEN(&keyboard->events.modifiers, &group->modifiers,
 		   handle_keyboard_modifiers);
 	LISTEN(&keyboard->base.events.destroy, &group->destroy,
@@ -518,7 +518,7 @@ KeyboardGroup *keyboard_group_create(void) {
 								 config.repeat_delay);
 
 	/* Set up listeners for keyboard events */
-	LISTEN(&group->keyboard->events.key, &group->key, handle_keyboard_key);
+	LISTEN(&group->keyboard->events.key, &group->key, mango_handle_keyboard_key);
 	LISTEN(&group->keyboard->events.modifiers, &group->modifiers,
 		   handle_keyboard_modifiers);
 
@@ -685,7 +685,7 @@ static Client *keyboard_find_jump_client(Monitor *m, uint32_t keycode) {
 	return NULL;
 }
 
-void handle_keyboard_key(struct wl_listener *listener, void *data) {
+void mango_handle_keyboard_key(struct wl_listener *listener, void *data) {
 	int32_t i;
 	/* This event is raised when a key is pressed or released. */
 	KeyboardGroup *group = wl_container_of(listener, group, key);
@@ -1042,7 +1042,7 @@ void handle_new_virtual_keyboard(struct wl_listener *listener, void *data) {
 		rule && rule->repeat_delay != -1 ? rule->repeat_delay
 										 : config.repeat_delay);
 
-	LISTEN(&kb->keyboard.events.key, &group->key, handle_keyboard_key);
+	LISTEN(&kb->keyboard.events.key, &group->key, mango_handle_keyboard_key);
 	LISTEN(&kb->keyboard.events.modifiers, &group->modifiers,
 		   handle_keyboard_modifiers);
 	LISTEN(&kb->keyboard.base.events.destroy, &group->destroy,

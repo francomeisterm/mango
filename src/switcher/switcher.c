@@ -5,6 +5,7 @@
 #include "mango/draw/title-message-bar.h"
 #include "mango/manage/client.h"
 #include "mango/manage/monitor.h"
+#include <math.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_color_management_v1.h>
 #include <wlr/types/wlr_color_representation_v1.h>
@@ -388,8 +389,12 @@ Client *switcher_client_at(double lx, double ly) {
 			.width = tile->cw + 2 * SW_PAD,
 			.height = switcher_state.tile_h + 2 * SW_PAD,
 		};
-		if (!wlr_scene_node_coords(&tile->tree->node, &box.x, &box.y) ||
-			!wlr_box_contains_point(&box, lx, ly))
+		double tile_x, tile_y;
+		if (!wlr_scene_node_coords(&tile->tree->node, &tile_x, &tile_y))
+			continue;
+		box.x = (int)lround(tile_x);
+		box.y = (int)lround(tile_y);
+		if (!wlr_box_contains_point(&box, lx, ly))
 			continue;
 		return tile->c;
 	}

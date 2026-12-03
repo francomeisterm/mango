@@ -1274,7 +1274,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->refresh = 0.0f;
 		rule->vrr = 0;
 		rule->hdr = 0;
-		rule->hdr_min_lum = 0.0f;
+		rule->hdr_min_lum = -1.0f; /* unset: keep the EDID value */
 		rule->hdr_max_lum = 0.0f;
 		rule->hdr_max_avg_lum = 0.0f;
 		rule->hdr_force = 0;

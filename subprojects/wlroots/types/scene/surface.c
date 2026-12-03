@@ -373,7 +373,11 @@ static void surface_reconfigure(struct wlr_scene_surface *scene_surface) {
 	}
 
 	struct wlr_scene_view_data view_data;
-	scene_cbs.view_data(surface, &view_data);
+	// mango: only views reported by the compositor get their radius reset on
+	// commit. With the default callbacks nothing is, and the compositor owns
+	// the radius of every buffer (it also rounds scaled projections of the
+	// same surface, e.g. workspace-overview previews).
+	bool radius_from_view = scene_cbs.view_data(surface, &view_data);
 	if (scene_node_get_root(&scene_buffer->node)->no_view_scale) {
 		view_data.total_scale = view_data.wscale = view_data.hscale = 1.0;
 		view_data.radius_top = view_data.radius_bottom = 0.0f;
@@ -386,7 +390,9 @@ static void surface_reconfigure(struct wlr_scene_surface *scene_surface) {
 	wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
 	wlr_scene_buffer_set_dest_size(scene_buffer, fmax(1.0, dst_width),
 		fmax(1.0, dst_height));
-	wlr_scene_buffer_set_radius(scene_buffer, view_data.radius_top, view_data.radius_bottom);
+	if (radius_from_view) {
+		wlr_scene_buffer_set_radius(scene_buffer, view_data.radius_top, view_data.radius_bottom);
+	}
 	wlr_scene_buffer_set_transform(scene_buffer, state->transform);
 	wlr_scene_buffer_set_opacity(scene_buffer, opacity);
 	const struct wlr_ext_background_effect_surface_v1_state *effect_state =

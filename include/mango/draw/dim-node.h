@@ -6,11 +6,9 @@
 #include <stdint.h>
 #include <wlr/types/wlr_buffer.h>
 
-#if defined(__has_include) && __has_include(<scenefx/types/wlr_scene.h>)
-#include <scenefx/types/wlr_scene.h>
-#else
+/* Always the vendored wlroots scene (it has blur, radius and shadows); a
+ * system scenefx must not be picked up. */
 #include <wlr/types/wlr_scene.h>
-#endif
 
 struct mango_dim_buffer {
 	struct wlr_buffer base;

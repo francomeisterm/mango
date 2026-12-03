@@ -1,6 +1,7 @@
 #include "mango/input/seat.h"
 #include "mango/overview/overview.h"
 #include "mango/workspace_overview/workspace_overview_internal.h"
+#include "mango/draw/dim-node.h"
 
 struct wsov_state *wsov_current;
 
@@ -50,24 +51,49 @@ static void wsov_destroy_state(void *data) {
 	free(state);
 }
 
+/*
+ * Blurred overview background (main used a scenefx blur node). Here it is a
+ * fully transparent buffer with the blur flag: wlroots blurs whatever lies
+ * below it -- the background/bottom layers, since the overview hides the
+ * clients -- and draws nothing on top. Only with blur=1.
+ */
+struct wsov_background_effects {
+	MangoDimNode *node;
+};
+
 struct wsov_background_effects *
 wsov_background_effects_create(struct wlr_scene_tree *parent, int width,
 							   int height) {
-	(void)parent;
-	(void)width;
-	(void)height;
-	return NULL;
+	if (!parent || !config.blur)
+		return NULL;
+
+	struct wsov_background_effects *effects = calloc(1, sizeof(*effects));
+	if (!effects)
+		return NULL;
+	effects->node =
+		mango_dim_node_create(parent, (float[4]){0.0f, 0.0f, 0.0f, 0.0f});
+	if (!effects->node) {
+		free(effects);
+		return NULL;
+	}
+	/* Decorative only: dim nodes never accept input. */
+	wlr_scene_buffer_set_blur(effects->node->scene_buffer, true);
+	mango_dim_node_set_box(effects->node, 0, 0, width, height);
+	mango_dim_node_set_enabled(effects->node, true);
+	return effects;
 }
 
 void wsov_background_effects_update(struct wsov_background_effects *effects,
 									int width, int height) {
-	(void)effects;
-	(void)width;
-	(void)height;
+	if (effects && effects->node)
+		mango_dim_node_set_box(effects->node, 0, 0, width, height);
 }
 
 void wsov_background_effects_destroy(struct wsov_background_effects *effects) {
-	(void)effects;
+	if (!effects)
+		return;
+	mango_dim_node_destroy(effects->node);
+	free(effects);
 }
 
 void wsov_flush_rebuild(void *data) {

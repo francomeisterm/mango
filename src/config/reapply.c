@@ -10,7 +10,9 @@
 #include <string.h>
 #include <strings.h>
 
+#include "mango/animation/client.h"
 #include "mango/animation/common.h"
+#include "mango/animation/layer.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
 #include "mango/common/server.h"
@@ -109,6 +111,55 @@ void set_xcursor_env() {
 	apply_explicit_xcursor_env();
 }
 
+/*
+ * Blur settings live on the scene (wlroots blur is Hyprland's dual-kawase):
+ *   blur_params_num_passes -> passes
+ *   blur_params_radius     -> size (sample offset per pass)
+ *   blur_params_contrast   -> contrast
+ *   blur_params_brightness -> brightness
+ *   blur_params_noise      -> noise
+ *   blur_params_saturation -> vibrancy = saturation - 1 (clamped to 0..1;
+ *                             there is no desaturation)
+ * Re-applies the per-window and per-layer blur, radius and shadow state, which
+ * may have been toggled by a reload.
+ */
+void reset_blur_params(void) {
+	if (!server.scene)
+		return;
+	float vibrancy = config.blur_params.saturation - 1.0f;
+	if (vibrancy < 0.0f)
+		vibrancy = 0.0f;
+	if (vibrancy > 1.0f)
+		vibrancy = 1.0f;
+	wlr_scene_set_blur_passes(server.scene, config.blur_params.num_passes);
+	wlr_scene_set_blur_style(server.scene, (float)config.blur_params.radius,
+							 config.blur_params.contrast,
+							 config.blur_params.brightness, vibrancy,
+							 config.blur_params.noise);
+
+	Client *c = NULL;
+	wl_list_for_each(c, &server.clients, link) {
+		if (c->iskilling || !client_surface(c) || !client_surface(c)->mapped)
+			continue;
+		client_apply_surface_effects(c);
+		struct ivec2 offsets = compute_edge_offsets(c);
+		client_draw_border(c, offsets);
+		client_draw_shadow(c, offsets);
+	}
+
+	Monitor *m = NULL;
+	wl_list_for_each(m, &server.monitors, link) {
+		for (int32_t i = 0; i < 4; i++) {
+			LayerSurface *l = NULL;
+			wl_list_for_each(l, &m->layers[i], link) layer_apply_effects(l);
+		}
+		if (m->scene_output) {
+			wlr_scene_output_damage_whole(m->scene_output);
+			wlr_output_schedule_frame(m->wlr_output);
+		}
+	}
+}
+
 void reapply_rootbg(void) {
 	wlr_scene_rect_set_color(server.root_bg, config.rootcolor);
 }
@@ -172,6 +223,7 @@ void reapply_tagrule(void) {
 void reset_option(void) {
 	pointer_cursor_activity();
 	reset_keyboard_layout();
+	reset_blur_params();
 	set_env_without_display();
 	set_env_display();
 	run_exec();

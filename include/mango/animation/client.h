@@ -6,6 +6,16 @@
 #include <stdbool.h>
 
 bool client_is_ignore_output_clip(Client *c);
+/* Corner radius of the window content in logical px (0 when a no_radius rule,
+ * no_radius_when_single, monocle_no_radius or fullscreen applies). */
+int32_t client_corner_radius(Client *c);
+/* Applies corner radius and blur to the window's surface buffers. */
+void client_apply_surface_effects(Client *c);
+/* Clips the client's scene tree to its monitor (layout coordinates) unless the
+ * client may draw across monitors. */
+void client_update_output_clip(Client *c);
+/* Premultiplies a non-premultiplied RGBA color, scaling it by alpha. */
+void color_premultiply(const float in[4], float alpha, float out[4]);
 struct ivec2 compute_edge_offsets(Client *c);
 
 void client_actual_size(Client *client, int32_t *width, int32_t *height);

@@ -10,6 +10,10 @@ void get_layer_area_bound(LayerSurface *l, struct wlr_box *bound);
 void get_layer_target_geometry(LayerSurface *l, struct wlr_box *target_box);
 void set_layer_dir_animaiton(LayerSurface *l, struct wlr_box *geo);
 void layer_draw_shield(LayerSurface *l);
+/* Blur (blur_layer) and shadow (layer_shadows) of top/overlay layers. */
+void layer_apply_effects(LayerSurface *l);
+void layer_draw_shadow(LayerSurface *l);
+void layer_destroy_shadow(LayerSurface *l);
 void layer_scene_buffer_apply_effect(struct wlr_scene_buffer *buffer,
 									 int32_t sx, int32_t sy, void *data);
 void fadeout_layer_animation_next_tick(LayerSurface *l);

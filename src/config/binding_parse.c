@@ -552,6 +552,10 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).i = parse_circle_direction(arg_value);
 	} else if (strcmp(func_name, "toggleglobal") == 0) {
 		func = toggle_global;
+	} else if (strcmp(func_name, "sdr_nits") == 0) {
+		/* sdr_nits,<80-1000> */
+		func = set_sdr_nits;
+		(*arg).f = atof(arg_value);
 	} else if (strcmp(func_name, "togglehdr") == 0) {
 		/* togglehdr[,on|off|toggle][,<monitor name>|all] */
 		func = toggle_hdr;

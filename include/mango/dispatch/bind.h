@@ -47,6 +47,7 @@ int32_t enter_workspace_overview(const Arg *arg);
 int32_t leave_workspace_overview(const Arg *arg);
 int32_t switcher(const Arg *arg);
 int32_t toggle_hdr(const Arg *arg);
+int32_t set_sdr_nits(const Arg *arg);
 int32_t toggle_jump(const Arg *arg);
 int32_t set_proportion(const Arg *arg);
 int32_t switch_proportion_preset(const Arg *arg);

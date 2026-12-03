@@ -5,6 +5,10 @@ static uint32_t output_formats_10bit[8];
 #include "mango/common/log.h"
 #include "mango/common/server.h"
 #include "mango/manage/monitor.h"
+#include <wlr/render/color.h>
+#include <wlr/types/wlr_color_management_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_scene.h>
 
 bool output_set_render_format(Monitor *m, uint32_t candidates[], size_t count,
 							  struct wlr_output_state *state) {
@@ -86,17 +90,43 @@ void output_enable_hdr(Monitor *m, struct wlr_output_state *os, bool enabled,
 		.transfer_function = WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ,
 	};
 
-	// Mastering display metadata, from the monitorrule: wlroots does not expose
-	// the EDID luminances. Values are in cd/m²; 0 means unset and leaves the
-	// field zero, which is the previous behaviour.
+	/*
+	 * HDR_OUTPUT_METADATA. The vendored wlroots exposes the luminances the
+	 * EDID asks HDR content to target (hdr_target_luminance) and the panel's
+	 * native primaries. Like Scroll (and gamescope), describe the display
+	 * itself and use the max frame-average for every level, so the panel
+	 * does not tone-map SDR content down.
+	 */
+	const struct wlr_output *output = m->wlr_output;
+	float edid_max_fall = output->hdr_target_luminance.max_frame_average;
+	bool have_metadata = false;
+	if (output->default_primaries != NULL && edid_max_fall > 0) {
+		desc.mastering_display_primaries = *output->default_primaries;
+		desc.mastering_luminance.min = output->hdr_target_luminance.min;
+		desc.mastering_luminance.max = edid_max_fall;
+		desc.max_cll = edid_max_fall;
+		desc.max_fall = edid_max_fall;
+		have_metadata = true;
+	}
+
+	// Explicit monitor_rule values (cd/m²) override the EDID-derived ones, one
+	// field at a time. hdr_min_lum < 0 and the others at 0 mean unset.
+	if (!have_metadata &&
+		(m->hdr_max_lum > 0 || m->hdr_max_avg_lum > 0 || m->hdr_min_lum >= 0)) {
+		if (output->default_primaries != NULL)
+			desc.mastering_display_primaries = *output->default_primaries;
+		else
+			wlr_color_primaries_from_named(&desc.mastering_display_primaries,
+										   WLR_COLOR_NAMED_PRIMARIES_BT2020);
+	}
 	if (m->hdr_max_lum > 0) {
-		wlr_color_primaries_from_named(&desc.mastering_display_primaries,
-									   WLR_COLOR_NAMED_PRIMARIES_BT2020);
-		desc.mastering_luminance.min = m->hdr_min_lum;
 		desc.mastering_luminance.max = m->hdr_max_lum;
 		desc.max_cll = m->hdr_max_lum;
-		desc.max_fall = m->hdr_max_avg_lum;
 	}
+	if (m->hdr_max_avg_lum > 0)
+		desc.max_fall = m->hdr_max_avg_lum;
+	if (m->hdr_min_lum >= 0)
+		desc.mastering_luminance.min = m->hdr_min_lum;
 
 	m->is_hdr_enabling = true;
 	wlr_output_state_set_image_description(os, &desc);
@@ -207,6 +237,42 @@ bool togglehdr_output(Monitor *target, bool want) {
 									&target->m.height);
 	return true;
 }
+void hdr_apply_sdr_nits(float nits) {
+	if (nits < 80.0f)
+		nits = 80.0f;
+	if (nits > 1000.0f)
+		nits = 1000.0f;
+	if (nits == wlr_color_get_pq_reference_luminance())
+		return;
+
+	wlr_color_set_pq_reference_luminance(nits);
+	if (server.scene && server.scene->color_manager_v1)
+		wlr_color_manager_v1_notify_preferred_changed(
+			server.scene->color_manager_v1);
+
+	// Every pixel's luminance mapping changes: redraw whole outputs.
+	Monitor *m = NULL;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (!m->scene_output)
+			continue;
+		wlr_scene_output_damage_whole(m->scene_output);
+		wlr_output_schedule_frame(m->wlr_output);
+	}
+}
+
+float hdr_get_sdr_nits(void) { return wlr_color_get_pq_reference_luminance(); }
+
+/* sdr_nits,<80-1000>: SDR white level on HDR (PQ) outputs, applied live. */
+int32_t set_sdr_nits(const Arg *arg) {
+	if (!(arg->f >= 80.0f && arg->f <= 1000.0f)) {
+		wlr_log(WLR_ERROR, "sdr_nits: expected a value from 80 to 1000, got %f",
+				arg->f);
+		return 0;
+	}
+	hdr_apply_sdr_nits(arg->f);
+	return 0;
+}
+
 int32_t toggle_hdr(const Arg *arg) {
 	// arg->i: 1 = on, 0 = off, -1 = toggle (also the default when no argument
 	// was given, so a bare `togglehdr` binding does the obvious thing).

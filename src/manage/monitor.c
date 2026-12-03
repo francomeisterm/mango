@@ -677,7 +677,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	m->hdr_enable = false;
 	m->prefer_disable = false;
 	m->is_hdr_enabling = false;
-	m->hdr_min_lum = 0.0f;
+	m->hdr_min_lum = -1.0f;
 	m->hdr_max_lum = 0.0f;
 	m->hdr_max_avg_lum = 0.0f;
 	m->hdr_force = false;

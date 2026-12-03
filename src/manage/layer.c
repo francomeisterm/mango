@@ -177,6 +177,8 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 	l->animation.current = l->geom;
 
 	l->no_animation = 0;
+	l->no_blur = 0;
+	l->no_shadow = 0;
 	l->dirty = false;
 	l->shield_when_capture = false;
 	l->need_output_flush = true;
@@ -191,6 +193,8 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 			r = &config.layer_rules[ji];
 			APPLY_INT_PROP(l, r, shield_when_capture);
 			APPLY_INT_PROP(l, r, no_animation);
+			APPLY_INT_PROP(l, r, no_blur);
+			APPLY_INT_PROP(l, r, no_shadow);
 			APPLY_INT_PROP(l, r, animation_type_open);
 			APPLY_INT_PROP(l, r, animation_type_close);
 		}
@@ -316,6 +320,7 @@ void handle_layer_surface_commit(struct wl_listener *listener, void *data) {
 	}
 
 	arrange_layers(l->mon);
+	layer_apply_effects(l);
 
 	if (layer_surface->current.committed &
 		WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY) {
@@ -527,6 +532,7 @@ void handle_layer_surface_unmap(struct wl_listener *listener, void *data) {
 	l->being_unmapped = true;
 
 	init_fadeout_layers(l);
+	layer_destroy_shadow(l);
 
 	wlr_scene_node_set_enabled(&l->scene->node, false);
 

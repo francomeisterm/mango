@@ -720,7 +720,7 @@ void wsov_render_client(struct wlr_render_pass *pass, struct wsov_cell *cell,
 		.height = (int)lround(item->box.height * buffer_scale),
 	};
 
-	const float *frame_color = (!item->is_snapshot && c && c->border[0])
+	const float *frame_color = (!item->is_snapshot && c && c->border)
 								   ? get_border_color(c)
 								   : config.bordercolor;
 	int border_x = !item->is_snapshot && item->border_width > 0
@@ -922,7 +922,7 @@ void wsov_render_client_unclipped(struct wlr_render_pass *pass,
 	};
 
 	const float *frame_color =
-		c && c->border[0] ? get_border_color(c) : config.bordercolor;
+		c && c->border ? get_border_color(c) : config.bordercolor;
 	int border_x =
 		MANGO_MAX(1, (int)lround(item->border_width * render_scale_x));
 	int border_y =

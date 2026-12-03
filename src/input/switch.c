@@ -7,7 +7,7 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_switch.h>
 
-void handle_switch_toggle(struct wl_listener *listener, void *data) {
+void mango_handle_switch_toggle(struct wl_listener *listener, void *data) {
 	// Gets the struct that contains the listener.
 	Switch *sw = wl_container_of(listener, sw, toggle);
 
@@ -50,7 +50,7 @@ void switch_create(struct wlr_switch *switch_device) {
 		// Creates Switch-specific data.
 		Switch *sw = calloc(1, sizeof(Switch));
 		sw->wlr_switch = switch_device;
-		sw->toggle.notify = handle_switch_toggle;
+		sw->toggle.notify = mango_handle_switch_toggle;
 		sw->input_dev = input_dev;
 
 		// Stores the Switch pointer in the input_device.

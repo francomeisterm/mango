@@ -218,6 +218,7 @@ void cleanup_listeners(void) {
 	wl_list_remove(&server.start_drag_listener.link);
 	wl_list_remove(&server.new_session_lock_listener.link);
 	wl_list_remove(&server.new_foreign_toplevel_capture_listener.link);
+	wl_list_remove(&server.new_output_capture_listener.link);
 	wl_list_remove(&server.tearing_new_object_listener.link);
 	wl_list_remove(
 		&server.keyboard_shortcuts_inhibit_new_inhibitor_listener.link);
@@ -617,7 +618,16 @@ void setup(void) {
 		wlr_compositor_create(server.display, 6, server.renderer);
 	wlr_export_dmabuf_manager_v1_create(server.display);
 	wlr_screencopy_manager_v1_create(server.display);
-	wlr_ext_output_image_capture_source_manager_v1_create(server.display, 1);
+	/* The vendored wlroots leaves accepting output capture requests to the
+	 * compositor (grim, xdg-desktop-portal-wlr use this path). */
+	server.ext_output_image_capture_source_manager =
+		wlr_ext_output_image_capture_source_manager_v1_create(server.display,
+															  1);
+	server.new_output_capture_listener.notify =
+		handle_new_output_capture_request;
+	wl_signal_add(
+		&server.ext_output_image_capture_source_manager->events.capture_request,
+		&server.new_output_capture_listener);
 	wlr_data_control_manager_v1_create(server.display);
 	wlr_data_device_manager_create(server.display);
 	wlr_primary_selection_v1_device_manager_create(server.display);
@@ -655,7 +665,7 @@ void setup(void) {
 	server.new_foreign_toplevel_capture_listener.notify =
 		handle_new_foreign_toplevel_capture_request;
 	wl_signal_add(&server.ext_foreign_toplevel_image_capture_source_manager
-					   ->events.new_request,
+					   ->events.capture_request,
 				  &server.new_foreign_toplevel_capture_listener);
 
 	server.tearing_control =
@@ -725,7 +735,7 @@ void setup(void) {
 		wlr_server_decoration_manager_create(server.display),
 		WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
 	server.decoration_manager =
-		wlr_xdg_decoration_manager_v1_create(server.display);
+		wlr_xdg_decoration_manager_v1_create(server.display, 2);
 	wl_signal_add(&server.decoration_manager->events.new_toplevel_decoration,
 				  &server.new_xdg_decoration_listener);
 

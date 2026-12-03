@@ -6,6 +6,7 @@
 #include "mango/manage/layer.h"
 #include "mango/manage/monitor.h"
 #include "mango/workspace_overview/workspace_overview.h"
+#include <math.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -366,8 +367,10 @@ static bool layer_apply_output_clip(LayerSurface *l,
 		return false;
 	}
 
-	int32_t surface_x, surface_y;
-	wlr_scene_node_coords(&surface_tree->node, &surface_x, &surface_y);
+	double surface_lx, surface_ly;
+	wlr_scene_node_coords(&surface_tree->node, &surface_lx, &surface_ly);
+	int32_t surface_x = (int32_t)lround(surface_lx);
+	int32_t surface_y = (int32_t)lround(surface_ly);
 	struct wlr_box clip = {
 		.x = visible.x - surface_x,
 		.y = visible.y - surface_y,

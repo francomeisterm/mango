@@ -81,7 +81,7 @@ bool keyboard_process_global_keypress(struct wlr_surface *last_surface,
 									  uint32_t mods, xkb_keysym_t keysym,
 									  uint32_t keycode);
 
-void handle_keyboard_key(struct wl_listener *listener, void *data);
+void mango_handle_keyboard_key(struct wl_listener *listener, void *data);
 
 void handle_keyboard_modifiers(struct wl_listener *listener, void *data);
 

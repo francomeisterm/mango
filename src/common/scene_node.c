@@ -64,8 +64,8 @@ bool mango_scene_node_get_ignore_hit(struct wlr_scene_node *node) {
 
 /* Size of a scene node, mirroring wlroots' internal scene_node_get_size() for
  * the node kinds that can actually take pointer input. */
-static void scene_node_size(struct wlr_scene_node *node, int32_t *width,
-							int32_t *height) {
+static void scene_node_size(struct wlr_scene_node *node, double *width,
+							double *height) {
 	*width = 0;
 	*height = 0;
 
@@ -82,10 +82,19 @@ static void scene_node_size(struct wlr_scene_node *node, int32_t *width,
 			*width = buffer->dst_width;
 			*height = buffer->dst_height;
 		} else {
-			*width = buffer->WLR_PRIVATE.buffer_width;
-			*height = buffer->WLR_PRIVATE.buffer_height;
-			wlr_output_transform_coords(buffer->transform, width, height);
+			int w = buffer->WLR_PRIVATE.buffer_width;
+			int h = buffer->WLR_PRIVATE.buffer_height;
+			wlr_output_transform_coords(buffer->transform, &w, &h);
+			*width = w;
+			*height = h;
 		}
+		break;
+	}
+	case WLR_SCENE_NODE_DECORATION: {
+		struct wlr_scene_decoration *deco =
+			wlr_scene_decoration_from_node(node);
+		*width = deco->width;
+		*height = deco->height;
 		break;
 	}
 	default:
@@ -104,25 +113,32 @@ static bool scene_node_accepts_input(struct wlr_scene_node *node, double *rx,
 			   buffer->point_accepts_input(buffer, rx, ry);
 	}
 	case WLR_SCENE_NODE_RECT:
-		/* Native wlroots rects always take input; scenefx's accepts_input /
-		 * clipped_region do not exist here. */
+		/* Native wlroots rects always take input. */
 		return true;
+	case WLR_SCENE_NODE_DECORATION: {
+		/* A window border: only the border band takes input (it resolves to
+		 * the owning client), the inside belongs to the surface below. */
+		struct wlr_scene_decoration *deco =
+			wlr_scene_decoration_from_node(node);
+		if (!deco->border || deco->border_width <= 0)
+			return false;
+		double bw = deco->border_width;
+		return *rx < bw || *ry < bw || *rx >= deco->width - bw ||
+			   *ry >= deco->height - bw;
+	}
 	default:
-		/* Trees (and any unknown node kind) never take input. */
+		/* Trees, shadows (and any unknown node kind) never take input. */
 		return false;
 	}
 }
 
 static bool scene_node_contains_point(struct wlr_scene_node *node, double px,
-									  double py, int32_t lx, int32_t ly) {
-	int32_t width = 0, height = 0;
-	struct wlr_box node_box = {.x = lx, .y = ly};
-
+									  double py, double lx, double ly) {
+	double width = 0, height = 0;
 	scene_node_size(node, &width, &height);
-	node_box.width = width;
-	node_box.height = height;
-
-	return wlr_box_contains_point(&node_box, px, py);
+	if (width <= 0 || height <= 0)
+		return false;
+	return px >= lx && px < lx + width && py >= ly && py < ly + height;
 }
 
 /*
@@ -131,7 +147,7 @@ static bool scene_node_contains_point(struct wlr_scene_node *node, double px,
  * would otherwise return a node with ignore_hit set.
  */
 static bool scene_node_search(struct wlr_scene_node *node, double px, double py,
-							  int32_t lx, int32_t ly,
+							  double lx, double ly,
 							  struct wlr_scene_node **result, double *rx,
 							  double *ry) {
 	if (!node->enabled) {
@@ -156,7 +172,8 @@ static bool scene_node_search(struct wlr_scene_node *node, double px, double py,
 	}
 
 	if (node->type != WLR_SCENE_NODE_BUFFER &&
-		node->type != WLR_SCENE_NODE_RECT) {
+		node->type != WLR_SCENE_NODE_RECT &&
+		node->type != WLR_SCENE_NODE_DECORATION) {
 		return false;
 	}
 
@@ -180,7 +197,7 @@ struct wlr_scene_node *mango_scene_node_at(struct wlr_scene_node *node,
 										   double lx, double ly, double *nx,
 										   double *ny) {
 	struct wlr_scene_node *result = NULL;
-	int32_t node_x = 0, node_y = 0;
+	double node_x = 0, node_y = 0;
 	double rx = 0, ry = 0;
 
 	wlr_scene_node_coords(node, &node_x, &node_y);

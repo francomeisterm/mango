@@ -234,6 +234,9 @@ struct MangoServer {
 	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1
 		*ext_foreign_toplevel_image_capture_source_manager;
 	struct wl_listener new_foreign_toplevel_capture_listener;
+	struct wlr_ext_output_image_capture_source_manager_v1
+		*ext_output_image_capture_source_manager;
+	struct wl_listener new_output_capture_listener;
 	struct wlr_ext_foreign_toplevel_list_v1 *foreign_toplevel_list;
 
 #ifdef XWAYLAND

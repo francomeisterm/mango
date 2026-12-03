@@ -17,10 +17,10 @@ void handle_tablet_tool_surface_destroy(struct wl_listener *listener,
 void handle_tablet_tool_destroy(struct wl_listener *listener, void *data);
 void handle_tablet_tool_set_cursor(struct wl_listener *listener, void *data);
 
-void handle_tablet_tool_proximity(struct wl_listener *listener, void *data);
-void handle_tablet_tool_axis(struct wl_listener *listener, void *data);
-void handle_tablet_tool_button(struct wl_listener *listener, void *data);
-void handle_tablet_tool_tip(struct wl_listener *listener, void *data);
+void mango_handle_tablet_tool_proximity(struct wl_listener *listener, void *data);
+void mango_handle_tablet_tool_axis(struct wl_listener *listener, void *data);
+void mango_handle_tablet_tool_button(struct wl_listener *listener, void *data);
+void mango_handle_tablet_tool_tip(struct wl_listener *listener, void *data);
 
 struct Tablet {
 	struct wlr_tablet_v2_tablet *tablet_v2;

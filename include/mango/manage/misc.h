@@ -36,6 +36,8 @@ void handle_session_lock_destroy(struct wl_listener *listener, void *data);
 void handle_new_session_lock(struct wl_listener *listener, void *data);
 void handle_new_foreign_toplevel_capture_request(struct wl_listener *listener,
 												 void *data);
+void handle_new_output_capture_request(struct wl_listener *listener,
+									   void *data);
 // Callback when a capture session is destroyed
 void handle_session_destroy(struct wl_listener *listener, void *data);
 // Callback when a new capture session is created

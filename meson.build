@@ -1,5 +1,7 @@
 project('mango', ['c'],
   version : '0.19.13',
+  # Always use the vendored wlroots, even if a system wlroots-0.21 exists.
+  default_options : ['force_fallback_for=wlroots-0.21'],
 )
 
 subdir('protocols')
@@ -31,8 +33,23 @@ xcb = dependency('xcb', required : get_option('xwayland'))
 xlibs = dependency('xcb-icccm', required : get_option('xwayland'))
 xcb_randr = dependency('xcb-randr', required : get_option('xwayland'))
 wayland_server_dep = dependency('wayland-server',version: '>=1.23.1')
-wlroots_dep = dependency('wlroots-0.20',version: '>=0.20.0')
-wayland_server_dep = dependency('wayland-server',version: '>=1.23.1')
+# wlroots 0.21-dev vendored from the Scroll compositor (subprojects/wlroots):
+# it adds blur, rounded corners and shadows to wlr_scene on both the gles2 and
+# vulkan renderers, plus HDR helpers (PQ reference luminance, EDID HDR target
+# luminance). It is linked statically, like Scroll does, so it never clashes
+# with the system wlroots.
+wlroots_dep = dependency('wlroots-0.21',
+  version: ['>=0.21.0', '<0.22.0'],
+  fallback: 'wlroots',
+  default_options: [
+    'default_library=static',
+    'renderers=gles2,vulkan',
+    'backends=drm,libinput',
+    'xwayland=enabled',
+    'examples=false',
+    'werror=false',
+  ],
+)
 xkbcommon_dep = dependency('xkbcommon')
 libinput_dep = dependency('libinput',version: '>=1.27.1')
 libwayland_client_dep = dependency('wayland-client')

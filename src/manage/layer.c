@@ -356,7 +356,7 @@ bool popup_unconstrain(Popup *popup) {
 								? l->mon->m
 								: (c->isfullscreen ? c->mon->m : c->mon->w);
 
-	int lx, ly;
+	double lx, ly;
 	struct wlr_box constraint_box;
 
 	if (type == LayerShell) {

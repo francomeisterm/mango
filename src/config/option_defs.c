@@ -348,6 +348,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->shadows_position_y = atoi(value);
 	} else if (strcmp(key, "sdr_nits") == 0) {
 		config->sdr_nits = atof(value);
+	} else if (strcmp(key, "sdr_gamut") == 0) {
+		config->sdr_gamut = atof(value);
 	} else if (strcmp(key, "single_scratchpad") == 0) {
 		config->single_scratchpad = atoi(value);
 	} else if (strcmp(key, "xwayland_persistence") == 0) {
@@ -2739,6 +2741,7 @@ void set_value_default() {
 	config.shadowscolor[2] = 0.0f;
 	config.shadowscolor[3] = 1.0f;
 	config.sdr_nits = 203.0f;
+	config.sdr_gamut = 1.0f;
 	config.focused_opacity = 1.0f;
 	config.unfocused_opacity = 1.0f;
 
@@ -3149,6 +3152,7 @@ void override_config(void) {
 	config.shadows_position_y =
 		CLAMP_INT(config.shadows_position_y, -1000, 1000);
 	config.sdr_nits = CLAMP_FLOAT(config.sdr_nits, 80.0f, 1000.0f);
+	config.sdr_gamut = CLAMP_FLOAT(config.sdr_gamut, 0.0f, 1.0f);
 	config.focused_opacity = CLAMP_FLOAT(config.focused_opacity, 0.0f, 1.0f);
 	config.unfocused_opacity =
 		CLAMP_FLOAT(config.unfocused_opacity, 0.0f, 1.0f);

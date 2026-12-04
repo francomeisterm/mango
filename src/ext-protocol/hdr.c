@@ -237,6 +237,17 @@ bool togglehdr_output(Monitor *target, bool want) {
 									&target->m.height);
 	return true;
 }
+/* Every pixel's mapping changes: redraw whole outputs. */
+static void hdr_damage_all_outputs(void) {
+	Monitor *m = NULL;
+	wl_list_for_each(m, &server.monitors, link) {
+		if (!m->scene_output)
+			continue;
+		wlr_scene_output_damage_whole(m->scene_output);
+		wlr_output_schedule_frame(m->wlr_output);
+	}
+}
+
 void hdr_apply_sdr_nits(float nits) {
 	if (nits < 80.0f)
 		nits = 80.0f;
@@ -250,17 +261,37 @@ void hdr_apply_sdr_nits(float nits) {
 		wlr_color_manager_v1_notify_preferred_changed(
 			server.scene->color_manager_v1);
 
-	// Every pixel's luminance mapping changes: redraw whole outputs.
-	Monitor *m = NULL;
-	wl_list_for_each(m, &server.monitors, link) {
-		if (!m->scene_output)
-			continue;
-		wlr_scene_output_damage_whole(m->scene_output);
-		wlr_output_schedule_frame(m->wlr_output);
-	}
+	hdr_damage_all_outputs();
 }
 
 float hdr_get_sdr_nits(void) { return wlr_color_get_pq_reference_luminance(); }
+
+/* How far SDR content on PQ outputs is stretched from sRGB towards the
+ * panel's native primaries: 0 = accurate, 1 = native (gamescope-like, the
+ * wlroots default). PQ content is never stretched. */
+void hdr_apply_sdr_gamut(float wideness) {
+	if (wideness < 0.0f)
+		wideness = 0.0f;
+	if (wideness > 1.0f)
+		wideness = 1.0f;
+	if (wideness == wlr_color_get_sdr_gamut_wideness())
+		return;
+	wlr_color_set_sdr_gamut_wideness(wideness);
+	hdr_damage_all_outputs();
+}
+
+float hdr_get_sdr_gamut(void) { return wlr_color_get_sdr_gamut_wideness(); }
+
+/* sdr_gamut,<0-1> */
+int32_t set_sdr_gamut(const Arg *arg) {
+	if (!(arg->f >= 0.0f && arg->f <= 1.0f)) {
+		wlr_log(WLR_ERROR, "sdr_gamut: expected a value from 0 to 1, got %f",
+				arg->f);
+		return 0;
+	}
+	hdr_apply_sdr_gamut(arg->f);
+	return 0;
+}
 
 /* sdr_nits,<80-1000>: SDR white level on HDR (PQ) outputs, applied live. */
 int32_t set_sdr_nits(const Arg *arg) {

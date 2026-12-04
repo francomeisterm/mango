@@ -29,5 +29,9 @@ int32_t toggle_hdr(const Arg *arg);
 void hdr_apply_sdr_nits(float nits);
 float hdr_get_sdr_nits(void);
 int32_t set_sdr_nits(const Arg *arg);
+/* SDR gamut stretch on HDR outputs, 0 (sRGB) - 1 (panel native). */
+void hdr_apply_sdr_gamut(float wideness);
+float hdr_get_sdr_gamut(void);
+int32_t set_sdr_gamut(const Arg *arg);
 
 #endif

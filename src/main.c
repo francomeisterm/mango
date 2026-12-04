@@ -708,9 +708,10 @@ void setup(void) {
 	wl_list_init(&server.fadeout_clients);
 	wl_list_init(&server.fadeout_layers);
 
-	/* Scene blur style and the SDR white level, from the config. */
+	/* Scene blur style and SDR-on-HDR rendering, from the config. */
 	reset_blur_params();
 	hdr_apply_sdr_nits(config.sdr_nits);
+	hdr_apply_sdr_gamut(config.sdr_gamut);
 
 	server.idle_notifier = wlr_idle_notifier_v1_create(server.display);
 

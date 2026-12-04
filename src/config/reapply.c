@@ -226,6 +226,7 @@ void reset_option(void) {
 	reset_keyboard_layout();
 	reset_blur_params();
 	hdr_apply_sdr_nits(config.sdr_nits);
+	hdr_apply_sdr_gamut(config.sdr_gamut);
 	set_env_without_display();
 	set_env_display();
 	run_exec();

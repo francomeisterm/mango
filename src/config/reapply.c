@@ -139,7 +139,8 @@ void reset_blur_params(void) {
 
 	Client *c = NULL;
 	wl_list_for_each(c, &server.clients, link) {
-		if (c->iskilling || !client_surface(c) || !client_surface(c)->mapped)
+		if (c->iskilling || client_is_unmanaged(c) || !client_surface(c) ||
+			!client_surface(c)->mapped)
 			continue;
 		client_apply_surface_effects(c);
 		struct ivec2 offsets = compute_edge_offsets(c);

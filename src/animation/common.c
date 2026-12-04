@@ -328,9 +328,9 @@ bool scene_node_snapshot(struct wlr_scene_node *node, int32_t lx, int32_t ly,
 		wlr_scene_buffer_set_opacity(snapshot_buffer, scene_buffer->opacity);
 		wlr_scene_buffer_set_radius(snapshot_buffer, scene_buffer->radius_top,
 									scene_buffer->radius_bottom);
-		wlr_scene_buffer_set_blur(snapshot_buffer, scene_buffer->blur);
-		wlr_scene_buffer_set_blur_region(snapshot_buffer,
-										 &scene_buffer->blur_region);
+		/* No blur on snapshots (as on main, whose blur node was not
+		 * snapshotted): a fading snapshot is translucent over its whole box,
+		 * and wlroots would blur all of it at full strength. */
 
 		if (scene_surface != NULL && scene_surface->surface->buffer != NULL) {
 			wlr_scene_buffer_set_buffer(snapshot_buffer,

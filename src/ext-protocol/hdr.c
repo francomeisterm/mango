@@ -282,6 +282,23 @@ void hdr_apply_sdr_gamut(float wideness) {
 
 float hdr_get_sdr_gamut(void) { return wlr_color_get_sdr_gamut_wideness(); }
 
+/* Apply the sdr_nits / sdr_gamut options. At startup they always apply. On a
+ * config reload they apply only if the option's value in the config changed,
+ * so a value set live (mmsg dispatch sdr_nits, the brightness slider) survives
+ * reloads. Re-applying the config value on every reload dropped SDR white back
+ * to the default 203 nits until something set it again: a visible brightness
+ * flicker on each reload (Super+F12, saving any config file, ...). */
+void hdr_apply_config(bool startup) {
+	static float applied_nits, applied_gamut;
+
+	if (startup || config.sdr_nits != applied_nits)
+		hdr_apply_sdr_nits(config.sdr_nits);
+	if (startup || config.sdr_gamut != applied_gamut)
+		hdr_apply_sdr_gamut(config.sdr_gamut);
+	applied_nits = config.sdr_nits;
+	applied_gamut = config.sdr_gamut;
+}
+
 /* sdr_gamut,<0-1> */
 int32_t set_sdr_gamut(const Arg *arg) {
 	if (!(arg->f >= 0.0f && arg->f <= 1.0f)) {

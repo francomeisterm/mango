@@ -710,8 +710,7 @@ void setup(void) {
 
 	/* Scene blur style and SDR-on-HDR rendering, from the config. */
 	reset_blur_params();
-	hdr_apply_sdr_nits(config.sdr_nits);
-	hdr_apply_sdr_gamut(config.sdr_gamut);
+	hdr_apply_config(true);
 
 	server.idle_notifier = wlr_idle_notifier_v1_create(server.display);
 

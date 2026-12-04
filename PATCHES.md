@@ -86,8 +86,8 @@ after changing them, `rm -rf build`.
 | `no_radius_when_single`, `monocle_no_radius` | As on main (`client_corner_radius()`). |
 | window rule `no_blur` / `no_shadow` / `no_radius` | As on main. Note: `no_radius` was parsed but never applied on main. Here it works. |
 | layer rule `no_blur` / `no_shadow` | As on main. |
-| `sdr_nits` (new, global) | PQ reference white, 80-1000, default 203. Applied at startup and on reload. |
-| `sdr_gamut` (new, global) | SDR gamut stretch on PQ outputs, 0-1, default 1 (the wlroots default). |
+| `sdr_nits` (new, global) | PQ reference white, 80-1000, default 203. Applied at startup; on reload only if the value in the config changed, so a live `sdr_nits` dispatch survives reloads. |
+| `sdr_gamut` (new, global) | SDR gamut stretch on PQ outputs, 0-1, default 1 (the wlroots default). Same reload rule as `sdr_nits`. |
 
 The scene blur style is set in `reset_blur_params()` (`config/reapply.c`),
 which runs at startup and on every reload. It also re-applies blur, radius,

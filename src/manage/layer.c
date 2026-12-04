@@ -403,12 +403,11 @@ void handle_popup_destroy(struct wl_listener *listener, void *data) {
 void handle_popup_commit(struct wl_listener *listener, void *data) {
 	Popup *popup = wl_container_of(listener, popup, commit);
 
-	struct wlr_surface *surface = data;
 	bool should_destroy = false;
-	struct wlr_xdg_popup *wlr_popup =
-		wlr_xdg_popup_try_from_wlr_surface(surface);
+	/* data is NULL on wlroots 0.21 (was the wlr_surface on 0.20) */
+	struct wlr_xdg_popup *wlr_popup = popup->xdg_popup;
 
-	if (!wlr_popup->base->initial_commit)
+	if (!wlr_popup || !wlr_popup->base->initial_commit)
 		return;
 
 	/*
@@ -455,6 +454,7 @@ void handle_new_xdg_popup(struct wl_listener *listener, void *data) {
 		return;
 
 	popup->type = XdgPopup;
+	popup->xdg_popup = wlr_popup;
 
 	popup->destroy.notify = handle_popup_destroy;
 	wl_signal_add(&wlr_popup->events.destroy, &popup->destroy);

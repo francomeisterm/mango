@@ -46,6 +46,10 @@ typedef struct LayerSurface {
 typedef struct Popup {
 	uint32_t type; // must at first in struct
 	struct wlr_xdg_popup *wlr_popup;
+	/* Set at creation. wlroots 0.21 emits wlr_surface.events.commit with NULL data,
+	 * so the commit handler can't take the surface from `data`. wlr_popup above stays
+	 * NULL until the initial commit (popup_unconstrain relies on that). */
+	struct wlr_xdg_popup *xdg_popup;
 	struct wl_listener destroy;
 	struct wl_listener commit;
 	struct wl_listener reposition;

@@ -753,9 +753,10 @@ void handle_ext_image_copy_capture_new_session(struct wl_listener *listener,
 void handle_xdg_decoration_mode_request(struct wl_listener *listener,
 										void *data) {
 	Client *c = wl_container_of(listener, c, set_decoration_mode);
-	struct wlr_xdg_toplevel_decoration_v1 *deco = data;
+	/* data is NULL on wlroots 0.21 (was the decoration on 0.20) */
+	struct wlr_xdg_toplevel_decoration_v1 *deco = c->decoration;
 
-	if (c->surface.xdg->initialized) {
+	if (deco && c->surface.xdg->initialized) {
 		// Gets the mode requested by the client.
 		enum wlr_xdg_toplevel_decoration_v1_mode requested_mode =
 			deco->requested_mode;

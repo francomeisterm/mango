@@ -31,9 +31,9 @@ monitor_rule=name:Values,Parameter:Values,Parameter:Values
 | `scale` | float | 0.01-100.0 | Monitor scale |
 | `vrr` | integer | 0, 1 | Enable variable refresh rate |
 | `hdr` | integer | 0, 1 | Enable hdr support |
-| `hdr_min_lum` | float | 0.0-10000.0 | Mastering display minimum luminance, cd/m² (0 = unset) |
-| `hdr_max_lum` | float | 0.0-10000.0 | Mastering display peak luminance, also sent as max_cll, cd/m² (0 = unset) |
-| `hdr_max_avg_lum` | float | 0.0-10000.0 | Max frame-average light level (max_fall), cd/m² (0 = unset) |
+| `hdr_min_lum` | float | 0.0-10000.0 | Mastering display minimum luminance, cd/m² (unset = from EDID) |
+| `hdr_max_lum` | float | 0.0-10000.0 | Mastering display peak luminance, also sent as max_cll, cd/m² (0 = from EDID) |
+| `hdr_max_avg_lum` | float | 0.0-10000.0 | Max frame-average light level (max_fall), cd/m² (0 = from EDID) |
 | `hdr_force` | integer | 0, 1 | Enable HDR even when the EDID does not advertise BT.2020/PQ |
 | `icc` | string | - | Path to an ICC profile applied as the output color transform (e.g. `/usr/share/color/icc/MyDisplay.icc`). Mutually exclusive with `hdr`: when both are set, HDR takes precedence and the ICC profile is ignored. Set `hdr:0` to use the ICC profile |
 | `rr` | integer | 0-7 | Monitor transform |
@@ -122,11 +122,13 @@ Tearing allows games to bypass the compositor's VSync for lower latency.
 | `allow_tearing` | `0` | Global tearing control: `0` (Disable), `1` (Enable), `2` (Fullscreen only). |
 
 ## HDR
-> HDR is only supported in wl-only branch, since it requires the `vulkan` renderer but scenefx is not supported yet.
+> HDR requires the `vulkan` renderer. This build bundles Scroll's wlroots, so HDR works together with blur, shadows and rounded corners.
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
 | `hdr_depth` | `2`| Set the hdr depth for the current display. `0` is Default, `1` is HDR8, `2` is HDR10. |
+| `sdr_nits` | `203` | SDR white level on HDR outputs, in nits (80-1000): how bright SDR windows, the desktop and the shell are in HDR. Applied at startup and on reload. |
+| `sdr_gamut` | `1.0` | How far SDR colors on HDR outputs are stretched from sRGB towards the panel's native gamut, `0` (accurate) to `1` (native, like gamescope). HDR (PQ) content is never stretched. |
 
 - you should enable HDR in monitor_rule first, refer to [Monitors — Monitor Rules](/wm/configuration/monitors#monitor-rules)
 - you must set `env=WLR_RENDERER,vulkan` before mango starts.
@@ -157,23 +159,41 @@ all of them — if anything is on, everything goes off — rather than flipping 
 output against its own state. Outputs that cannot do HDR are skipped without
 their state being touched.
 
+### SDR brightness on HDR outputs
+
+Both apply live to every HDR output, and are reported by
+`mmsg get all-monitors` / `mmsg get monitor <name>` as `sdr_nits` and
+`sdr_gamut` (next to `hdr`, `hdr_supported` and `is_hdr`):
+
+```bash
+mmsg dispatch sdr_nits,250     # 80-1000
+mmsg dispatch sdr_gamut,0.5    # 0-1
+```
+
+Color-managed clients (mpv, games) are told about the new reference white.
+Screenshots and screen sharing of an HDR output are converted to SDR, so `grim`
+and portals produce normal images.
+
 ### Mastering display metadata
 
-`hdr:1` alone declares BT.2020 primaries and the PQ transfer function, but leaves
-the mastering display fields at zero, so the panel has nothing to tone-map
-against. Set them to your panel's values:
+With `hdr:1`, the HDR_OUTPUT_METADATA sent to the panel is built from its EDID,
+like gamescope and Scroll do: the panel's native primaries, its minimum
+luminance, and its max frame-average luminance used for the mastering peak,
+max_cll and max_fall (so the panel does not tone-map SDR content down). If the
+EDID has no HDR luminance data, the fields stay unset.
+
+Explicit values in the monitor rule override the EDID-derived ones, field by
+field:
 
 ```ini
 monitor_rule=name:eDP-1,...,hdr:1,hdr_max_lum:616,hdr_max_avg_lum:400
 ```
 
-`di-edid-decode` prints them under *HDR Static Metadata Data Block*. `hdr_max_lum`
-is sent both as the mastering peak and as max_cll. Leaving any of the three at `0`
-leaves that field unset, which is the previous behaviour.
-
-> `hdr_min_lum` has no effect on wlroots 0.20.x: the minimum was scaled the wrong
-> way in `backend/drm/atomic.c` and every value underflowed to 0. Fixed upstream
-> by wlroots commit `f6a01b40`, not backported to the 0.20 branch.
+`di-edid-decode` prints the panel's values under *HDR Static Metadata Data
+Block*. `hdr_max_lum` is sent both as the mastering peak and as max_cll,
+`hdr_max_avg_lum` as max_fall, `hdr_min_lum` as the mastering minimum. Leaving
+`hdr_max_lum`/`hdr_max_avg_lum` at `0`, or `hdr_min_lum` unset (it defaults to
+`-1`, so an explicit `0` can be given), keeps the EDID value.
 
 ### Panels whose EDID hides the HDR block
 

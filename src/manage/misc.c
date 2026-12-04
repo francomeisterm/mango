@@ -414,10 +414,19 @@ void handle_new_xdg_decoration(struct wl_listener *listener, void *data) {
 	handle_xdg_decoration_mode_request(&c->set_decoration_mode, deco);
 }
 
+/* wlroots 0.21 emits idle_inhibitor->events.destroy with NULL data (0.20 passed
+ * the surface), so remember the inhibitor ourselves. */
+struct idle_inhibitor_listener {
+	struct wl_listener destroy;
+	struct wlr_idle_inhibitor_v1 *inhibitor;
+};
+
 void handle_new_idle_inhibitor(struct wl_listener *listener, void *data) {
 	struct wlr_idle_inhibitor_v1 *idle_inhibitor = data;
-	LISTEN_STATIC(&idle_inhibitor->events.destroy,
-				  handle_idle_inhibitor_destroy);
+	struct idle_inhibitor_listener *l = ecalloc(1, sizeof(*l));
+	l->inhibitor = idle_inhibitor;
+	l->destroy.notify = handle_idle_inhibitor_destroy;
+	wl_signal_add(&idle_inhibitor->events.destroy, &l->destroy);
 
 	check_idle_inhibitor(NULL);
 }
@@ -486,12 +495,15 @@ void handle_session_lock_new_surface(struct wl_listener *listener, void *data) {
 }
 
 void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {
-	/* `data` is the wlr_surface of the idle inhibitor being destroyed,
-	 * at this point the idle inhibitor is still in the list of the manager
-	 */
-	check_idle_inhibitor(wlr_surface_get_root_surface(data));
-	wl_list_remove(&listener->link);
-	free(listener);
+	/* The inhibitor is still in the manager's list at this point, so exclude
+	 * its (root) surface when recomputing. */
+	struct idle_inhibitor_listener *l =
+		wl_container_of(listener, l, destroy);
+	struct wlr_surface *surface = l->inhibitor ? l->inhibitor->surface : NULL;
+	wl_list_remove(&l->destroy.link);
+	free(l);
+	check_idle_inhibitor(surface ? wlr_surface_get_root_surface(surface)
+								 : NULL);
 }
 
 void session_lock_cleanup(SessionLock *lock, int32_t unlock) {

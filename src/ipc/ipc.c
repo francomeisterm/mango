@@ -657,11 +657,12 @@ cJSON *build_monitor_json(Monitor *m) {
 	cJSON_AddStringToObject(resp, "name", m->wlr_output->name);
 	cJSON_AddBoolToObject(resp, "active", m == server.selected_monitor);
 	cJSON_AddBoolToObject(resp, "is_hdr", m->is_hdr_enabling);
-	/* hdr: PQ actually applied on the output; sdr_nits: SDR white level on
-	 * PQ outputs (global, see the sdr_nits dispatch). */
+	/* hdr: PQ actually applied on the output; sdr_nits / sdr_gamut: how SDR
+	 * content is mapped on PQ outputs (global, see their dispatches). */
 	cJSON_AddBoolToObject(resp, "hdr", m->is_hdr_enabling);
 	cJSON_AddBoolToObject(resp, "hdr_supported", output_supports_hdr(m, NULL));
 	cJSON_AddNumberToObject(resp, "sdr_nits", hdr_get_sdr_nits());
+	cJSON_AddNumberToObject(resp, "sdr_gamut", hdr_get_sdr_gamut());
 	cJSON_AddBoolToObject(resp, "is_vrr", m->is_vrr_enabling);
 	cJSON_AddNumberToObject(resp, "x", m->m.x);
 	cJSON_AddNumberToObject(resp, "y", m->m.y);

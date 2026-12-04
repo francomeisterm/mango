@@ -201,6 +201,9 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
 | `reload_config` | - | Hot-reload configuration. Does not support keybind conflict (`c` flag). |
 | `load_config_file` | `file path` | Load configuration from the specified file. Empty path resets to default config location. Does not support keybind conflict (`c` flag). |
 | `quit` | - | Exit mangowm. |
+| `togglehdr` | `[on\|off\|toggle], [monitor\|all]` | Switch HDR on an output at runtime (see [HDR](/wm/configuration/monitors#hdr)). |
+| `sdr_nits` | `80-1000` | SDR white level on HDR outputs, applied live. |
+| `sdr_gamut` | `0-1` | SDR gamut stretch on HDR outputs (0 = sRGB, 1 = native), applied live. |
 | `toggleoverview` | `[1]` | Toggle overview mode. Passing `1` only shows the current tagset's windows in the overview instead of all tags. |
 | `enteroverview` | - | Enter overview mode. |
 | `leaveoverview` | - | Leave overview mode. |

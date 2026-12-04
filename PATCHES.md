@@ -1,0 +1,291 @@
+# Local patches: `hdr-effects` branch
+
+This branch is mango `wl-only` (0.19.9, `b5aa6734`) plus:
+
+- HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
+  by vendoring Scroll's wlroots, which has these effects built in. scenefx is
+  not used.
+- A live `sdr_nits` (and `sdr_gamut`) control.
+
+Nothing here is pushed. The binaries are installed to `~/.local/bin/mango` and
+`~/.local/bin/mmsg`. The mangowm pacman package and `/usr` are untouched.
+
+## Commits (oldest first)
+
+| Commit | What |
+| :--- | :--- |
+| `63a432e3` | Vendor `~/Projects/scroll/subprojects/wlroots` (scroll `ff4f031a`, wlroots 0.21.0-dev) as `subprojects/wlroots`. This is a plain copy, not a symlink or submodule. |
+| `eea9214e` | Build against it (static, forced fallback) and fix the API drift. |
+| `7b0ecc18` | wlroots `types/scene/surface.c`: stop resetting the buffer radius on every commit unless the `view_data` scene callback claims the surface. mango sets the radius itself. |
+| `dee99957` | Effects: blur, shadows, rounded corners, decorations as borders, layer blur/shadows, overview cards, workspace overview, background-effect protocol. |
+| `2f11ed3c` | HDR: `sdr_nits` dispatch and option, EDID-derived HDR metadata with rule overrides, `hdr`/`hdr_supported`/`sdr_nits` in the IPC JSON. |
+| `d5a65c0b` | No blur on close/fade snapshots. Reload skips unmanaged clients. |
+| `2ed1e864` | `sdr_gamut` dispatch and option (the other mango-side part of scroll `8f5af018`). |
+| `24b0d2a4` | Docs and sample config. |
+
+Correction to the `63a432e3` message: in this wlroots, **blur exists only in
+the Vulkan renderer**. GLES2 does rounded corners, borders and shadows, but no
+blur.
+
+## Build
+
+```sh
+meson setup build -Dbuildtype=release && ninja -C build
+```
+
+`meson.build` uses:
+
+```meson
+dependency('wlroots-0.21', fallback: 'wlroots', default_options: [
+  'default_library=static', 'renderers=gles2,vulkan', 'backends=drm,libinput',
+  'xwayland=enabled', 'examples=false', 'werror=false'])
+```
+
+`force_fallback_for=wlroots-0.21` is set, so a system wlroots-0.21 is never
+picked up. Subproject `default_options` only apply at the first configure:
+after changing them, `rm -rf build`.
+
+`werror=false` is needed because of a harmless `-Wswitch` warning at
+`types/scene/wlr_scene.c:2205` ("case value 0 not in enum").
+
+## API drift fixed (`eea9214e`)
+
+- `wlr_scene_node_coords()` and node positions are doubles. Call sites use
+  double temporaries and `lround`: `animation/client.c`, `animation/layer.c`,
+  `switcher.c`, `manage/client.c`, `manage/layer.c`, `text-input.c`, and
+  `common/scene_node.c` (hit testing).
+- `wlr_xdg_decoration_manager_v1_create(display, 2)`.
+- Foreign-toplevel image capture uses `events.capture_request` and
+  `..._request_event`.
+- Output image capture requests must now be accepted by the compositor:
+  `handle_new_output_capture_request` in `manage/misc.c` creates a raw-output
+  source. Without it, grim does not work.
+- Static wlroots exports internal symbols that clash with mango's. These were
+  renamed with a `mango_` prefix: `handle_keyboard_key`, `handle_switch_toggle`,
+  and `handle_tablet_tool_{axis,proximity,tip,button}`.
+- New scene node types (`DECORATION`, `SHADOW`) are handled in snapshots and hit
+  testing. A decoration takes input only in its border band.
+- `dim-node`/`text-node` no longer `#include` scenefx headers, even if a system
+  scenefx is installed.
+
+## Options (same names, defaults and clamps as `main`)
+
+| Option | Implementation here |
+| :--- | :--- |
+| `blur` | `wlr_scene_buffer_set_blur()` on the client's main surface buffer. It blurs behind the non-opaque part of the buffer box, minus the rounded corners. |
+| `blur_layer` | Same flag on top/overlay layer-surface buffers (not bottom/background). |
+| `blur_optimized` | **No-op**, accepted for compatibility. This wlroots has no wallpaper-only blur cache, so every blur samples what is really below it. |
+| `blur_params_num_passes` | scene blur `passes` (clamped 0-8). |
+| `blur_params_radius` | scene blur `size` (sample offset per pass). |
+| `blur_params_noise` / `_brightness` / `_contrast` | Same-named scene blur parameters. |
+| `blur_params_saturation` | **Approximate**: `vibrancy = clamp(saturation - 1, 0, 1)`. Values below 1 do not desaturate. |
+| `shadows`, `shadow_only_floating` | `wlr_scene_shadow` as a sibling of the border decoration. wlroots cuts the window out, so translucent windows do not show their own shadow. |
+| `layer_shadows` | Top/overlay layers with `exclusive_zone == 0` (as on main). An invisible anchor decoration gives the shadow its box and radius. |
+| `shadows_size`, `shadows_blur`, `shadows_position_x/y`, `shadows_color` | Shadow box = window box grown by `size`, moved by the offset. `shadows_blur` is the shadow's blur. The colour is premultiplied and follows the window's fade-in opacity. |
+| `border_radius` | Buffer `radius_top`/`radius_bottom`, decoration `border_radius` (borders follow it), dim overlay, overview cards and workspace-overview previews (scaled). |
+| `no_radius_when_single`, `monocle_no_radius` | As on main (`client_corner_radius()`). |
+| window rule `no_blur` / `no_shadow` / `no_radius` | As on main. Note: `no_radius` was parsed but never applied on main. Here it works. |
+| layer rule `no_blur` / `no_shadow` | As on main. |
+| `sdr_nits` (new, global) | PQ reference white, 80-1000, default 203. Applied at startup and on reload. |
+| `sdr_gamut` (new, global) | SDR gamut stretch on PQ outputs, 0-1, default 1 (the wlroots default). |
+
+The scene blur style is set in `reset_blur_params()` (`config/reapply.c`),
+which runs at startup and on every reload. It also re-applies blur, radius,
+borders and shadows to existing windows and layers.
+
+`ext-background-effect-v1` (version 1, blur capability) is advertised. Shells
+such as quickshell can request a blur region, independently of
+`blur`/`blur_layer`.
+
+## Dispatchers and IPC
+
+- `mmsg dispatch sdr_nits,<80-1000>`: sets the reference luminance, notifies
+  color-management clients (`wlr_color_manager_v1_notify_preferred_changed`),
+  and redraws every output fully. Out-of-range values are logged and ignored.
+- `mmsg dispatch sdr_gamut,<0-1>`: same pattern.
+- `mmsg get all-monitors` and `mmsg get monitor <name>` gain:
+  - `"hdr"`: bool, PQ actually applied. Same value as the existing `"is_hdr"`,
+    which is kept.
+  - `"hdr_supported"`: bool.
+  - `"sdr_nits"`: number.
+  - `"sdr_gamut"`: number.
+
+## HDR metadata (`ext-protocol/hdr.c`)
+
+The defaults come from the EDID (`output->hdr_target_luminance`,
+`output->default_primaries`), as in scroll `8f5af018` and gamescope:
+
+- mastering primaries = the panel's own
+- mastering min = the EDID minimum
+- mastering max = max_cll = max_fall = the EDID max frame-average
+
+`monitor_rule` values override this field by field:
+
+- `hdr_max_lum` sets the mastering max and max_cll.
+- `hdr_max_avg_lum` sets max_fall.
+- `hdr_min_lum` sets the mastering min.
+
+"Unset" means `0` for the first two. For `hdr_min_lum` it means `-1`, which is
+now the default, so `0` can be set explicitly. Vendored `backend/drm/atomic.c`
+scales the minimum correctly, so the old 0.20 underflow note was dropped from
+the docs.
+
+## Workspace overview and overview
+
+- **Live projections** (`workspace_overview/client_effects.c`, rewritten).
+  Each projected client gets a clip subtree. Its `output_box` is the
+  cell/monitor clip in layout coordinates. The subtree holds:
+  - a decoration (border with scaled width and radius)
+  - a shadow (size, offset and blur scaled)
+
+  The projected surface buffers get a scaled radius and the blur flag. The
+  same code serves the drag card (`manage/drag_drop.c`).
+- **Background blur** (`workspace_overview.c`): with `blur=1`, a fully
+  transparent dim-node buffer with the blur flag covers the overview, so the
+  background/bottom layers (wallpaper) show through blurred. This replaces
+  main's scenefx blur node; the `rootcolor` rect becomes transparent as on
+  main.
+- **Plain overview cards** (`overview/overview.c`):
+  `overview_card_set_radius()`.
+- **Offscreen cell textures** (`offscreen_texture.c`): unchanged from wl-only
+  apart from `c->border` becoming a decoration pointer. They still draw square
+  frames with no radius, shadow or blur. main behaves the same way: its
+  offscreen path never had effects.
+
+### HDR (PQ) risks of the offscreen textures
+
+These are reasoned from the code and partly tested with a fake-HDR headless
+build (see Verification). Real testing on DP-1 is still to do.
+
+- Cell textures are rendered into 8-bit `ARGB8888` buffers with
+  `wlr_renderer_begin_buffer_pass(..., NULL)`, i.e. an sRGB target with no
+  output colour transform and no luminance multiplier.
+  - Source textures pass their own transfer function and primaries, so SDR
+    windows are encoded correctly.
+  - The result is shown as an ordinary sRGB scene buffer, so on a PQ output it
+    gets the same `sdr_nits` / `sdr_gamut` mapping as live SDR windows.
+    **SDR previews therefore match live windows.**
+- **PQ (HDR) client content** (HDR games, mpv in HDR) inside an *offscreen*
+  cell is converted into that sRGB target. Highlights above SDR white clip to
+  1.0, and the content may look darker or flatter than the live window. The
+  previews are also 8-bit, so wide-gamut detail and smooth gradients band.
+  - **Live projections** (the cells being shown live) are ordinary scene
+    buffers and are colour-managed correctly.
+- `sdr_nits` changes do not invalidate already-rendered offscreen textures.
+  They are sRGB, so no re-render is needed: the mapping happens at composite
+  time.
+- If this becomes a problem, there are two fixes:
+  - render cells into an fp16/10-bit buffer with a linear or PQ image
+    description, and tag the cell scene buffer with that transfer function;
+  - or keep HDR clients on the live path.
+
+## Known differences from main / approximations
+
+- **Blur:**
+  - region-based, with no strength or alpha;
+  - does not fade with open/close animations;
+  - a fading window (opacity < 1) is blurred over its whole box;
+  - closing-window snapshots are never blurred (same as main);
+  - Vulkan only.
+- **Only two corner radii** (top, bottom) per buffer. Windows are clipped to
+  their monitor through `output_box` on the client tree instead of cropping
+  the buffer, so windows hanging off a screen edge (scroller) keep clean
+  corners.
+  - Transient notches remain possible during *scaled* animation frames.
+  - XWayland windows still use the old crop path and can show square corners
+    at a screen edge.
+- **Window clip on multi-monitor setups.** The `output_box` clip means a
+  floating window straddling two monitors is cut at its own monitor's edge
+  (except where `client_is_ignore_output_clip()` says otherwise). main draws it
+  across both. This does not matter on a single monitor.
+- **Snapshots:**
+  - Close/fade snapshots keep the buffer radius but drop the border and shadow.
+  - main also drops the border, and creates its shadow snapshot disabled.
+- **Layer shadows use `border_radius`,** not the shell's own corner radius
+  (same as main).
+- **`ext-background-effect` blur regions** are in surface coordinates. On
+  scaled workspace-overview projections they are not rescaled (main had no
+  such protocol).
+
+## Verification (2026-12-04)
+
+Headless runs used `WLR_BACKENDS=headless`, `env -i` (no DBus), and a scratch
+`XDG_RUNTIME_DIR`. Clients were kitty (one with `background_opacity=0.35` as a
+floating window), mpv showing an image, and fuzzel as an overlay layer. Every
+screenshot was taken with grim and inspected.
+
+- **Vulkan:**
+  - rounded corners, borders following the radius, and shadows on tiled and
+    floating windows;
+  - blur behind the translucent floating kitty;
+  - blur and shadow behind fuzzel with `layer_shadows=1` enabled by
+    `reload_config`;
+  - scroller windows half off both screen edges, cleanly clipped.
+- **Workspace overview:**
+  - `toggleworkspaceoverview,all` (3x3 grid) and `scroll_all` with
+    `workspace_overview_scroll_direction=vertical`;
+  - previews with radius, border, shadow and blur;
+  - a mid-zoom frame of the open animation, with effects intact.
+- **Plain `toggleoverview`:** cards with radius, borders and shadows.
+- **Animations:** `animations=1` with 2 s durations, open and close bursts.
+  Closing snapshots are rounded and unblurred.
+- **GLES2:** radius, borders and shadows; no blur, as expected; no errors.
+- **IPC and config:**
+  - `mmsg dispatch sdr_nits,200` succeeds and JSON shows `"sdr_nits":200`;
+  - `sdr_nits,5000` is rejected;
+  - `get monitor HEADLESS-1` shows the new fields;
+  - `mango -p` passes.
+- **Fake HDR:** a scratch build (not committed) where the headless backend
+  advertises BT2020+PQ and accepts image descriptions. With
+  `monitor_rule=...,hdr:1`:
+  - the output comes up with `"hdr":true`;
+  - grim captures come out SDR-converted: UI pixels are identical to the SDR
+    run and do not change between `sdr_nits` 203 and 400;
+  - the workspace overview renders under PQ.
+
+  This does not test the panel itself; test on DP-1.
+
+## Rebasing onto a new wl-only release
+
+```sh
+git fetch origin
+git rebase origin/wl-only        # on branch hdr-effects
+```
+
+- **Conflicts** most likely land in:
+  - `src/animation/client.c` (border/shadow drawing)
+  - `src/manage/client.c` (map, border colour)
+  - `src/workspace_overview/*`
+  - `src/config/option_defs.c`
+  - `include/mango/config/parse.h`
+  - `src/ext-protocol/hdr.c`
+
+  Keep upstream's logic and re-apply the effect calls:
+  - `client_draw_border`/`client_draw_shadow` in every `client_set_clip` path
+  - `client_apply_surface_effects`
+  - `layer_apply_effects` on layer commit
+- **New `wlr_scene_node_coords` / position call sites** fail to compile
+  (double pointers). Fix them as in `eea9214e`.
+- **New mango functions named like wlroots internals** fail at link time with
+  "multiple definition". Prefix them with `mango_`. To find clashes:
+  `nm -g build/subprojects/wlroots/libwlroots-0.21.a | grep ' T '` against
+  mango's objects.
+- **If upstream adds new `wlr_scene_rect` borders or effects**, port them to
+  `wlr_scene_decoration` / buffer radius.
+- **To refresh wlroots from Scroll** (never modify `~/Projects/scroll`):
+
+  ```sh
+  rm -rf subprojects/wlroots
+  cp -a ~/Projects/scroll/subprojects/wlroots subprojects/
+  ```
+
+  Then:
+  - re-apply `7b0ecc18` (`git cherry-pick` or by hand in
+    `types/scene/surface.c`);
+  - commit, naming the Scroll commit;
+  - `rm -rf build` and rebuild.
+- **After rebuilding:**
+  - re-run the headless checks above (vulkan and gles2, overview, wsov
+    `all`/`scroll_all`, `sdr_nits`, `-p`);
+  - reinstall to `~/.local/bin` (copy to a temp name, then `mv`, keeping a
+    dated `.bak-` copy).

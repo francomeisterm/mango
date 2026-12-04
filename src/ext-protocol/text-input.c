@@ -467,7 +467,7 @@ void handle_new_text_input(struct wl_listener *listener, void *data) {
 void handle_focused_surface_destroy(struct wl_listener *listener, void *data) {
 	struct mango_input_method_relay *relay =
 		wl_container_of(listener, relay, focused_surface_destroy);
-	assert(relay->focused_surface == data);
+	/* data is NULL on wlroots 0.21 (was the surface on 0.20), so no assert on it */
 
 	mango_im_relay_set_focus(relay, NULL);
 }

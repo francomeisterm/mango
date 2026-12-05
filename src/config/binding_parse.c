@@ -861,6 +861,9 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).v3 = strdup(arg_value3);
 	} else if (strcmp(func_name, "toggle_special_tag") == 0) {
 		func = toggle_special_tag;
+		/* closeany: a shown named scratchpad closes first (caelestia's
+		 * `toggle specialws`) */
+		(*arg).i = strcmp(arg_value, "closeany") == 0;
 	} else if (strcmp(func_name, "tag_special_tag") == 0) {
 		func = tag_special_tag;
 	} else if (strcmp(func_name, "tag_special_silent") == 0) {

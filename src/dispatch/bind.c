@@ -1781,6 +1781,20 @@ void toggle_special_tag_mon(Monitor *m) {
 int32_t toggle_special_tag(const Arg *arg) {
 	Monitor *m = (arg && arg->tc && arg->tc->mon) ? arg->tc->mon
 												  : server.selected_monitor;
+	/* closeany: like Hyprland, where only one special shows at a time, a
+	 * shown named scratchpad is the open special, so it closes instead */
+	if (arg && arg->i == 1 && m && !m->isoverview) {
+		Client *c, *tmp;
+		bool hid = false;
+		wl_list_for_each_safe(c, tmp, &server.clients, link) {
+			if (c->mon == m && c->isnamedscratchpad && SCRATCHPAD_SHOWN(c)) {
+				set_minimized(c);
+				hid = true;
+			}
+		}
+		if (hid)
+			return 0;
+	}
 	toggle_special_tag_mon(m);
 	return 0;
 }

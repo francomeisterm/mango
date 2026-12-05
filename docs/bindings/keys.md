@@ -115,7 +115,7 @@ bindr=Super,Super_L,spawn,rofi -show run
 | `restore_minimized` | - | Restore minimized window to the currently focused tag. |
 | `toggle_scratchpad` | - | Toggle scratchpad. |
 | `toggle_named_scratchpad` | `app_id,title,cmd` | Toggle named scratchpad. Launches app if not running, otherwise shows/hides it. |
-| `toggle_special_tag` | - | Toggle special workspace overlay (tiling scratchpad). |
+| `toggle_special_tag` | `closeany` (optional) | Toggle special workspace overlay (tiling scratchpad). With `closeany`, a shown named scratchpad on the monitor is hidden instead. |
 | `tag_special_tag` | - | Move focused window to/from the special workspace overlay. |
 | `tag_special_silent` | - | Silently move focused window to/from the special workspace overlay. |
 

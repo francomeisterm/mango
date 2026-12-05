@@ -657,6 +657,9 @@ cJSON *build_monitor_json(Monitor *m) {
 	cJSON_AddStringToObject(resp, "name", m->wlr_output->name);
 	cJSON_AddBoolToObject(resp, "active", m == server.selected_monitor);
 	cJSON_AddBoolToObject(resp, "is_hdr", m->is_hdr_enabling);
+	/* special: the special tag (tag 0) is shown, empty or not; active_tags
+	 * keeps listing the tags behind it */
+	cJSON_AddBoolToObject(resp, "special", is_special_active(m));
 	/* hdr: PQ actually applied on the output; sdr_nits / sdr_gamut: how SDR
 	 * content is mapped on PQ outputs (global, see their dispatches). */
 	cJSON_AddBoolToObject(resp, "hdr", m->is_hdr_enabling);

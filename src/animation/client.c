@@ -1009,9 +1009,11 @@ static bool client_clip_surface_to_monitor(Client *c, struct wlr_box *clip) {
 	if (!needs_monitor_clip)
 		return true;
 
-	int32_t scene_x = c->animation.current.x;
-	int32_t scene_y = c->animation.current.y;
-	wlr_scene_node_coords(&c->scene->node, &scene_x, &scene_y);
+	double scene_lx = c->animation.current.x;
+	double scene_ly = c->animation.current.y;
+	wlr_scene_node_coords(&c->scene->node, &scene_lx, &scene_ly);
+	int32_t scene_x = (int32_t)lround(scene_lx);
+	int32_t scene_y = (int32_t)lround(scene_ly);
 
 	struct wlr_box geometry;
 	client_get_geometry(c, &geometry);

@@ -1,13 +1,13 @@
 # Local patches: `hdr-effects` branch
 
-This branch is mango `wl-only` (0.19.9, `b5aa6734`) plus:
+This branch is mango `wl-only` (0.19.10, `f4116552`; rebased 2026-12-05) plus:
 
 - HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
   by vendoring Scroll's wlroots, which has these effects built in. scenefx is
   not used.
 - A live `sdr_nits` (and `sdr_gamut`) control.
 
-Nothing here is pushed. The binaries are installed to `~/.local/bin/mango` and
+The branch is pushed to the `fork` remote (francomeisterm/mango). The binaries are installed to `~/.local/bin/mango` and
 `~/.local/bin/mmsg`. The mangowm pacman package and `/usr` are untouched.
 
 ## Commits (oldest first)
@@ -259,6 +259,13 @@ git rebase origin/wl-only        # on branch hdr-effects
   - `src/config/option_defs.c`
   - `include/mango/config/parse.h`
   - `src/ext-protocol/hdr.c`
+
+  0.19.10 (2026-12-05): upstream `dd161d7f` restored its older surface clip
+  (`client_set_surface_clip` + `client_clip_surface_to_monitor`) and dropped
+  the per-buffer clip our effects commit had extended. The output-box uncrop
+  now lives in `client_uncrop_surface_clip()`, called before each
+  `client_set_surface_clip` in `client_set_clip`; `BufferData.monitor_crop`
+  and the `window_clip` argument of `buffer_set_effect` are gone.
 
   Keep upstream's logic and re-apply the effect calls:
   - `client_draw_border`/`client_draw_shadow` in every `client_set_clip` path

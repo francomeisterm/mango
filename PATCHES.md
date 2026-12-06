@@ -1,6 +1,6 @@
 # Local patches: `hdr-effects` branch
 
-This branch is mango `wl-only` (0.19.10, `f4116552`; rebased 2026-12-05) plus:
+This branch is mango `wl-only` (0.19.11, `76b97aa9`; rebased 2026-12-06) plus:
 
 - HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
   by vendoring Scroll's wlroots, which has these effects built in. scenefx is
@@ -271,6 +271,14 @@ git rebase origin/wl-only        # on branch hdr-effects
   - `client_draw_border`/`client_draw_shadow` in every `client_set_clip` path
   - `client_apply_surface_effects`
   - `layer_apply_effects` on layer commit
+
+  0.19.11 (2026-12-06): two conflicts. `meson.build`: take upstream's version
+  and keep the `force_fallback_for=wlroots-0.21` line. `client_effects.c`:
+  upstream `f9010865` (no border when `bw == 0`) edited the four-rect border
+  our effects commit replaces with a decoration; ours already does
+  `bw > 0 ? MANGO_MAX(1, ...) : 0`, so take ours. The new drag-card group bar
+  (`070d5013`) and bar-in-its-tag capture (`76b97aa9`) built as-is and add no
+  signal listeners.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

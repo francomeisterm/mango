@@ -1313,8 +1313,10 @@ static void client_set_animated_geometry(Client *c, struct wlr_box box,
 		int32_t sx = c->scene_surface->node.x, sy = c->scene_surface->node.y;
 		int32_t new_sx = c->isfullscreen ? 0 : (int32_t)c->bw;
 		int32_t new_sy = new_sx;
-		int32_t old_x = 0, old_y = 0;
-		wlr_scene_node_coords(&c->scene->node, &old_x, &old_y);
+		double old_lx = 0, old_ly = 0;
+		wlr_scene_node_coords(&c->scene->node, &old_lx, &old_ly);
+		int32_t old_x = (int32_t)lround(old_lx);
+		int32_t old_y = (int32_t)lround(old_ly);
 		struct wlr_box geom = {0}, safe_mon, bridge;
 		client_get_geometry(c, &geom);
 		struct wlr_box old_mon = {

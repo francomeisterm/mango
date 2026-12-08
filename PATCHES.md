@@ -1,6 +1,6 @@
 # Local patches: `hdr-effects` branch
 
-This branch is mango `wl-only` (0.19.12, `1fea51ec`; rebased 2026-12-07) plus:
+This branch is mango `wl-only` (0.19.13, `6b3acea6`; rebased 2026-12-09) plus:
 
 - HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
   by vendoring Scroll's wlroots, which has these effects built in. scenefx is
@@ -284,6 +284,9 @@ git rebase origin/wl-only        # on branch hdr-effects
   new early-clip in `client_set_animated_geometry` (`7badf609`) called
   `wlr_scene_node_coords` with `int32_t` pointers; it now reads doubles and
   rounds them. The upstream commits add no signal listeners or scene rects.
+
+  0.19.13 (2026-12-09): upstream was only the version bump; only the
+  `meson.build` version line conflicted. No code changes.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

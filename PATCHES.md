@@ -287,6 +287,14 @@ git rebase origin/wl-only        # on branch hdr-effects
 
   0.19.13 (2026-12-09): upstream was only the version bump; only the
   `meson.build` version line conflicted. No code changes.
+
+  0.19.13 + 3 (2026-12-10, upstream `8e57d7af`): `8e57d7af` ("format
+  code") reordered includes, so the effects commit conflicted on the
+  `#include` block of `workspace_overview.c`. Keep both upstream's includes
+  and our `mango/draw/dim-node.h`. `2c2d754d` (overview opacity damage) and
+  `cde2db4e` (`is_maximized` window rule) applied as-is and add no signal
+  listeners. Headless Vulkan and GLES2 checks passed; overview screenshots
+  are identical to the 0.19.13 build.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

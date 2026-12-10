@@ -307,6 +307,11 @@ git rebase origin/wl-only        # on branch hdr-effects
   `-o remember_window_size=no` and a fixed `initial_window_*` in these
   checks: its remembered size otherwise changes floating geometry between
   runs.
+
+  0.19.13 + 6 (2026-12-10, upstream `befeded0`): clean rebase.
+  `befeded0` also disables the replaced client's `tab_bar` node in
+  `client_replace` (swallow); no signal listeners or scene rects. Headless
+  screenshots byte-identical to the previous build on Vulkan and GLES2.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

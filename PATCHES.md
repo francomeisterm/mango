@@ -295,6 +295,18 @@ git rebase origin/wl-only        # on branch hdr-effects
   `cde2db4e` (`is_maximized` window rule) applied as-is and add no signal
   listeners. Headless Vulkan and GLES2 checks passed; overview screenshots
   are identical to the 0.19.13 build.
+
+  0.19.13 + 5 (2026-12-10, upstream `1fa602d7`): clean rebase, no
+  conflicts. `5595f62a` always creates the drag card in
+  `LyrSpecialOverlay` (was `LyrOverlay`, reparented over the overview);
+  `1fa602d7` lets `togglejump` take `current`. Neither adds signal
+  listeners, scene rects or `wlr_scene_node_coords` calls. Headless
+  Vulkan and GLES2 screenshots (tiled + floating translucent kitty, fuzzel,
+  `toggleoverview`, wsov `all`/`scroll_all`) are byte-identical to the
+  previous build; `sdr_nits` IPC and `mango -p` pass. Run kitty with
+  `-o remember_window_size=no` and a fixed `initial_window_*` in these
+  checks: its remembered size otherwise changes floating geometry between
+  runs.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

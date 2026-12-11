@@ -41,6 +41,12 @@ dependency('wlroots-0.21', fallback: 'wlroots', default_options: [
   'xwayland=enabled', 'examples=false', 'werror=false'])
 ```
 
+Local build (2026-12-11): the `build/` dir is configured with
+`meson configure build -Dc_args="-march=x86-64-v3"`, which also reaches the
+vendored wlroots subproject (check `compile_commands.json`). The binary then
+needs an x86-64-v3 CPU. After `rm -rf build`, pass it again at setup:
+`meson setup build -Dbuildtype=release -Dc_args=-march=x86-64-v3`.
+
 `force_fallback_for=wlroots-0.21` is set, so a system wlroots-0.21 is never
 picked up. Subproject `default_options` only apply at the first configure:
 after changing them, `rm -rf build`.

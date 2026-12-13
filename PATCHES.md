@@ -1,6 +1,6 @@
 # Local patches: `hdr-effects` branch
 
-This branch is mango `wl-only` (0.19.14, `fb7a3d1e`; rebased 2026-12-11) plus:
+This branch is mango `wl-only` (0.19.15, `1952f686`; rebased 2026-12-13) plus:
 
 - HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
   by vendoring Scroll's wlroots, which has these effects built in. scenefx is
@@ -324,6 +324,14 @@ git rebase origin/wl-only        # on branch hdr-effects
   (swallow tab bar) and `43915de3` (overview focusdir) are one-line changes
   with no signal listeners, scene rects or `wlr_scene_node_coords` calls.
   `mango -p` passes on the live config; headless Vulkan and GLES2 start.
+
+  0.19.15 (2026-12-13, upstream `1952f686`): again only the `meson.build`
+  version line. `6a5e3ab8` moves the `c->bw` / `check_hit_no_border` block to
+  the top of `resize()`; it auto-merged into our `client.c` (the block now
+  appears once, before the scroller branch). `b58f684d` (focusstack
+  stack_next/prev) and `c3e63d77` (empty exec) add no signal listeners, scene
+  rects or `wlr_scene_node_coords` calls. `mango -p` passes on the live
+  config; headless Vulkan and GLES2 start and answer `mmsg get version`.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

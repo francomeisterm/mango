@@ -1,6 +1,9 @@
 #include <assert.h>
 #include <drm_fourcc.h>
+#include <inttypes.h>
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <wlr/render/drm_syncobj.h>
@@ -325,11 +328,90 @@ static void rollback_blob(struct wlr_drm_backend *drm,
 	destroy_blob(drm, next);
 }
 
+/** Convert to S31.32 sign-magnitude, as used by colorop properties */
+static uint64_t to_s31_32(double v) {
+	uint64_t sign = v < 0 ? (UINT64_C(1) << 63) : 0;
+	uint64_t mag = (uint64_t)llround(fabs(v) * 4294967296.0);
+	return sign | (mag & ~(UINT64_C(1) << 63));
+}
+
+static bool create_color_ctm_blob(struct wlr_drm_backend *drm,
+		const float matrix[static 9], uint32_t *blob_id) {
+	struct drm_color_ctm_3x4 ctm = {0};
+	for (int row = 0; row < 3; row++) {
+		for (int col = 0; col < 3; col++) {
+			ctm.matrix[row * 4 + col] = to_s31_32(matrix[row * 3 + col]);
+		}
+		ctm.matrix[row * 4 + 3] = 0; // no offset
+	}
+	if (drmModeCreatePropertyBlob(drm->fd, &ctm, sizeof(ctm), blob_id) != 0) {
+		wlr_log_errno(WLR_ERROR, "Unable to create colour pipeline CTM blob");
+		return false;
+	}
+	return true;
+}
+
+/* Decide the primary plane's colour pipeline state for this commit. A commit
+ * without a new buffer keeps what is on screen. */
+static bool prepare_primary_color(struct wlr_drm_connector_state *state) {
+	struct wlr_drm_connector *conn = state->connector;
+	struct wlr_drm_backend *drm = conn->backend;
+	struct wlr_drm_plane *plane = conn->crtc->primary;
+
+	bool active;
+	struct wlr_output_buffer_color color;
+	if (state->base->committed & WLR_OUTPUT_STATE_BUFFER) {
+		color = state->base->buffer_color;
+		active = color.sdr_to_pq;
+	} else {
+		color = plane->color_current;
+		active = plane->color_active;
+	}
+	if (!state->active) {
+		active = false;
+	}
+
+	uint32_t ctm_blob = plane->color_ctm_blob;
+	if (active) {
+		const struct wlr_drm_color_pipeline *cp = plane->color_pipeline;
+		if (cp == NULL) {
+			wlr_log(WLR_DEBUG, "Plane %"PRIu32" has no SDR->PQ colour pipeline", plane->id);
+			return false;
+		}
+		bool eotf_ok = (color.eotf == WLR_COLOR_TRANSFER_FUNCTION_GAMMA22 && cp->has_gamma22) ||
+			(color.eotf == WLR_COLOR_TRANSFER_FUNCTION_SRGB && cp->has_srgb);
+		if (!eotf_ok) {
+			wlr_log(WLR_DEBUG, "Plane %"PRIu32" colour pipeline lacks the source EOTF", plane->id);
+			return false;
+		}
+		// The hardware cursor is blended through the primary plane's pipeline
+		// on amdgpu and would get converted twice. Let it be composited.
+		if (conn->crtc->cursor != NULL && drm_connector_is_cursor_visible(conn)) {
+			return false;
+		}
+		if (ctm_blob == 0 || memcmp(color.matrix, plane->color_current.matrix,
+				sizeof(color.matrix)) != 0) {
+			if (!create_color_ctm_blob(drm, color.matrix, &ctm_blob)) {
+				return false;
+			}
+		}
+	}
+
+	state->primary_color_active = active;
+	state->primary_color = color;
+	state->primary_color_ctm_blob = ctm_blob;
+	return true;
+}
+
 bool drm_atomic_connector_prepare(struct wlr_drm_connector_state *state, bool modeset) {
 	struct wlr_drm_connector *conn = state->connector;
 	struct wlr_drm_backend *drm = conn->backend;
 	struct wlr_output *output = &conn->output;
 	struct wlr_drm_crtc *crtc = conn->crtc;
+
+	if (!prepare_primary_color(state)) {
+		return false;
+	}
 
 	uint32_t mode_id = crtc->mode_id;
 	if (modeset) {
@@ -450,6 +532,16 @@ void drm_atomic_connector_apply_commit(struct wlr_drm_connector_state *state) {
 	commit_blob(drm, &crtc->gamma_lut, state->gamma_lut);
 	commit_blob(drm, &conn->hdr_output_metadata, state->hdr_output_metadata);
 
+	struct wlr_drm_plane *primary = crtc->primary;
+	if (state->primary_color_active != primary->color_active) {
+		wlr_log(WLR_INFO, "Plane %"PRIu32": SDR->PQ colour pipeline %s (x%.3f)",
+			primary->id, state->primary_color_active ? "on" : "off",
+			state->primary_color.multiplier);
+	}
+	commit_blob(drm, &primary->color_ctm_blob, state->primary_color_ctm_blob);
+	primary->color_active = state->primary_color_active;
+	primary->color_current = state->primary_color;
+
 	conn->output.adaptive_sync_status = state->vrr_enabled ?
 		WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED : WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED;
 
@@ -469,6 +561,7 @@ void drm_atomic_connector_rollback_commit(struct wlr_drm_connector_state *state)
 	rollback_blob(drm, &crtc->mode_id, state->mode_id);
 	rollback_blob(drm, &crtc->gamma_lut, state->gamma_lut);
 	rollback_blob(drm, &conn->hdr_output_metadata, state->hdr_output_metadata);
+	rollback_blob(drm, &crtc->primary->color_ctm_blob, state->primary_color_ctm_blob);
 
 	destroy_blob(drm, state->fb_damage_clips);
 	if (state->primary_in_fence_fd >= 0) {
@@ -575,6 +668,36 @@ static bool set_plane_in_fence_fd(drmModeAtomicReq *req,
 	return atomic_add(req, plane->id, plane->props.in_fence_fd, sync_file_fd);
 }
 
+static bool set_colorop_bypass(drmModeAtomicReq *req,
+		const struct wlr_drm_colorop *op, bool bypass) {
+	return atomic_add(req, op->id, op->bypass_prop, bypass ? 1 : 0);
+}
+
+static bool set_primary_color_props(drmModeAtomicReq *req,
+		const struct wlr_drm_connector_state *state, struct wlr_drm_plane *plane) {
+	const struct wlr_drm_color_pipeline *cp = plane->color_pipeline;
+	if (!state->primary_color_active) {
+		return atomic_add(req, plane->id, plane->props.color_pipeline, 0);
+	}
+
+	const struct wlr_output_buffer_color *color = &state->primary_color;
+	uint64_t curve = color->eotf == WLR_COLOR_TRANSFER_FUNCTION_SRGB ?
+		cp->curve_srgb : cp->curve_gamma22;
+	bool ok = atomic_add(req, plane->id, plane->props.color_pipeline, cp->id);
+	ok = ok && set_colorop_bypass(req, &cp->eotf, false);
+	ok = ok && atomic_add(req, cp->eotf.id, cp->eotf_curve_prop, curve);
+	ok = ok && set_colorop_bypass(req, &cp->mult, false);
+	ok = ok && atomic_add(req, cp->mult.id, cp->mult_prop, to_s31_32(color->multiplier));
+	ok = ok && set_colorop_bypass(req, &cp->ctm, false);
+	ok = ok && atomic_add(req, cp->ctm.id, cp->ctm_data_prop, state->primary_color_ctm_blob);
+	ok = ok && set_colorop_bypass(req, &cp->inv_eotf, false);
+	ok = ok && atomic_add(req, cp->inv_eotf.id, cp->inv_eotf_curve_prop, cp->curve_pq125_inv);
+	for (size_t i = 0; i < cp->others_len; i++) {
+		ok = ok && set_colorop_bypass(req, &cp->others[i], true);
+	}
+	return ok;
+}
+
 static bool set_primary_plane_props(drmModeAtomicReq *req,
 		struct wlr_drm_connector_state *state) {
 	struct wlr_drm_connector *conn = state->connector;
@@ -595,6 +718,9 @@ static bool set_primary_plane_props(drmModeAtomicReq *req,
 	if (plane->props.fb_damage_clips != 0) {
 		ok = ok && atomic_add(req, plane->id,
 			plane->props.fb_damage_clips, state->fb_damage_clips);
+	}
+	if (plane->color_pipeline != NULL && plane->props.color_pipeline != 0) {
+		ok = ok && set_primary_color_props(req, state, plane);
 	}
 	if (state->primary_in_fence_fd >= 0) {
 		ok = ok && set_plane_in_fence_fd(req, plane, state->primary_in_fence_fd);

@@ -409,6 +409,7 @@ struct wlr_scene *wlr_scene_create(void) {
 
 	scene->debug_damage_option = env_parse_switch("WLR_SCENE_DEBUG_DAMAGE", debug_damage_options);
 	scene->direct_scanout = !env_parse_bool("WLR_SCENE_DISABLE_DIRECT_SCANOUT");
+	scene->no_plane_color = env_parse_bool("WLR_SCENE_NO_PLANE_COLOR");
 	scene->calculate_visibility = !env_parse_bool("WLR_SCENE_DISABLE_VISIBILITY");
 	scene->highlight_transparent_region = env_parse_bool("WLR_SCENE_HIGHLIGHT_TRANSPARENT_REGION");
 
@@ -3158,6 +3159,62 @@ static bool color_management_is_scanout_allowed(const struct wlr_output_image_de
 			buffer->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB;
 }
 
+/**
+ * For an SDR buffer on a PQ output, compute the conversion the composited
+ * path would do (see the texture and output passes) so that the display
+ * hardware can do it through the plane colour pipeline instead:
+ * EOTF -> x multiplier (PQ 125 units, 1.0 = 80 nits) -> primaries -> PQ.
+ */
+static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
+		const struct wlr_output *output,
+		const struct wlr_output_image_description *img_desc,
+		struct wlr_output_buffer_color *out) {
+	if (img_desc == NULL ||
+			img_desc->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
+		return false;
+	}
+	enum wlr_color_transfer_function tf = buffer->transfer_function;
+	if (tf == 0) {
+		tf = WLR_COLOR_TRANSFER_FUNCTION_GAMMA22; // same default as the renderer
+	}
+	if (tf != WLR_COLOR_TRANSFER_FUNCTION_GAMMA22 &&
+			tf != WLR_COLOR_TRANSFER_FUNCTION_SRGB) {
+		return false;
+	}
+	if (buffer->primaries != 0 && buffer->primaries != WLR_COLOR_NAMED_PRIMARIES_SRGB) {
+		return false;
+	}
+	if (buffer->color_encoding != WLR_COLOR_ENCODING_NONE &&
+			buffer->color_encoding != WLR_COLOR_ENCODING_IDENTITY) {
+		return false; // YUV
+	}
+
+	struct wlr_color_primaries src, dst;
+	if (!get_sdr_on_hdr_primaries(buffer, output, &src)) {
+		wlr_color_primaries_from_named(&src, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+	}
+	wlr_color_primaries_from_named(&dst, img_desc->primaries);
+
+	struct wlr_color_luminances src_lum, srgb_lum, dst_lum;
+	wlr_color_transfer_function_get_default_luminance(tf, &src_lum);
+	wlr_color_transfer_function_get_default_luminance(
+		WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
+	wlr_color_transfer_function_get_default_luminance(
+		img_desc->transfer_function, &dst_lum);
+	// Texture pass, then output pass; the output pass's value is in PQ units
+	// where 1.0 = 10000 nits, so x125 for the PQ 125 scale.
+	float multiplier = get_luminance_multiplier(&src_lum, &srgb_lum) *
+		get_luminance_multiplier(&srgb_lum, &dst_lum) * 125.0f;
+
+	*out = (struct wlr_output_buffer_color){
+		.sdr_to_pq = true,
+		.eotf = tf,
+		.multiplier = multiplier,
+	};
+	wlr_color_primaries_transform_absolute_colorimetric(&src, &dst, out->matrix);
+	return true;
+}
+
 enum scene_direct_scanout_result {
 	// This scene node is not a candidate for scanout
 	SCANOUT_INELIGIBLE,
@@ -3219,7 +3276,10 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	}
 
 	const struct wlr_output_image_description *img_desc = output_pending_image_description(scene_output->output, state);
-	if (!color_management_is_scanout_allowed(img_desc, buffer)) {
+	struct wlr_output_buffer_color buffer_color = {0};
+	if (!color_management_is_scanout_allowed(img_desc, buffer) &&
+			(scene_output->scene->no_plane_color ||
+			!scene_buffer_get_sdr_to_pq(buffer, scene_output->output, img_desc, &buffer_color))) {
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -3266,6 +3326,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	}
 
 	wlr_output_state_set_buffer(&pending, wlr_buffer);
+	pending.buffer_color = buffer_color;
 	if (buffer->wait_timeline != NULL) {
 		wlr_output_state_set_wait_timeline(&pending, buffer->wait_timeline, buffer->wait_point);
 	}

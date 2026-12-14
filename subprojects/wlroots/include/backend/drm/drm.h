@@ -20,6 +20,38 @@ struct wlr_drm_viewport {
 	struct wlr_box dst_box;
 };
 
+struct wlr_drm_colorop {
+	uint32_t id;
+	uint32_t bypass_prop;
+};
+
+/**
+ * A plane colour pipeline that can do SDR -> PQ: a 1D EOTF curve (Gamma 2.2
+ * and/or sRGB), a multiplier, a 3x4 matrix and a PQ 125 inverse EOTF curve,
+ * in that order. Every other colorop of the pipeline is bypassed.
+ */
+struct wlr_drm_color_pipeline {
+	uint32_t id; // COLOR_PIPELINE enum value (first colorop id)
+
+	struct wlr_drm_colorop eotf;
+	uint32_t eotf_curve_prop;
+	bool has_gamma22, has_srgb;
+	uint64_t curve_gamma22, curve_srgb;
+
+	struct wlr_drm_colorop mult;
+	uint32_t mult_prop;
+
+	struct wlr_drm_colorop ctm;
+	uint32_t ctm_data_prop;
+
+	struct wlr_drm_colorop inv_eotf;
+	uint32_t inv_eotf_curve_prop;
+	uint64_t curve_pq125_inv;
+
+	struct wlr_drm_colorop *others; // bypassed
+	size_t others_len;
+};
+
 struct wlr_drm_plane {
 	uint32_t type;
 	uint32_t id;
@@ -44,6 +76,13 @@ struct wlr_drm_plane {
 	size_t cursor_sizes_len;
 
 	struct wlr_drm_plane_props props;
+
+	/* SDR -> PQ colour pipeline, NULL if unsupported */
+	struct wlr_drm_color_pipeline *color_pipeline;
+	/* Colour conversion currently committed to the kernel */
+	bool color_active;
+	struct wlr_output_buffer_color color_current;
+	uint32_t color_ctm_blob;
 
 	uint32_t initial_crtc_id;
 	struct liftoff_plane *liftoff;
@@ -130,6 +169,7 @@ struct wlr_drm_backend {
 
 	bool supports_tearing_page_flips;
 	bool has_cursor_plane_hotspot;
+	bool has_plane_color_pipeline;
 };
 
 struct wlr_drm_mode {
@@ -167,6 +207,9 @@ struct wlr_drm_connector_state {
 	bool vrr_enabled;
 	uint32_t colorspace;
 	uint32_t hdr_output_metadata;
+	bool primary_color_active;
+	struct wlr_output_buffer_color primary_color;
+	uint32_t primary_color_ctm_blob;
 };
 
 /**

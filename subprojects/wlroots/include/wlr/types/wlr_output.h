@@ -144,6 +144,20 @@ struct wlr_output_state {
 	 * regular page-flip at the next wlr_output.frame event. */
 	bool tearing_page_flip;
 
+	// Colour conversion the display hardware applies to `buffer` before
+	// blending, through the primary plane's KMS colour pipeline. Used to
+	// scan out SDR buffers on an HDR (PQ) output. Double-buffered by
+	// WLR_OUTPUT_STATE_BUFFER along with `buffer`. All zeros: no conversion.
+	struct wlr_output_buffer_color {
+		bool sdr_to_pq;
+		// Source EOTF: WLR_COLOR_TRANSFER_FUNCTION_GAMMA22 or _SRGB
+		enum wlr_color_transfer_function eotf;
+		// Linear scale applied after the EOTF, in PQ 125 units (1.0 = 80 nits)
+		float multiplier;
+		// Row-major 3x3 linear RGB primaries conversion
+		float matrix[9];
+	} buffer_color;
+
 	// Set if (committed & WLR_OUTPUT_STATE_COLOR_REPRESENTATION)
 	enum wlr_color_encoding color_encoding;
 	enum wlr_color_range color_range;

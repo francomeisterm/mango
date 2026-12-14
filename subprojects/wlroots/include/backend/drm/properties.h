@@ -68,6 +68,7 @@ struct wlr_drm_plane_props {
 
 	uint32_t color_encoding; // Not guaranteed to exist
 	uint32_t color_range; // Not guaranteed to exist
+	uint32_t color_pipeline; // Needs DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE
 };
 
 // Equivalent to wlr_drm_color_encoding defined in the kernel (but not exported)

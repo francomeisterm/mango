@@ -119,6 +119,15 @@ bool check_drm_features(struct wlr_drm_backend *drm) {
 		drm->has_cursor_plane_hotspot = true;
 	}
 #endif
+#ifdef DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE
+	// Must be set before plane properties are read: COLOR_PIPELINE and the
+	// colorop objects are hidden from clients without it.
+	if (drm->iface == &atomic_iface && !env_parse_bool("WLR_DRM_NO_COLOR_PIPELINE") &&
+			drmSetClientCap(drm->fd, DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE, 1) == 0) {
+		wlr_log(WLR_INFO, "DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE supported");
+		drm->has_plane_color_pipeline = true;
+	}
+#endif
 
 	if (drm->iface == &legacy_iface) {
 		drm->supports_tearing_page_flips = drmGetCap(drm->fd, DRM_CAP_ASYNC_PAGE_FLIP, &cap) == 0 && cap == 1;
@@ -159,6 +168,179 @@ static bool init_plane_cursor_sizes(struct wlr_drm_plane *plane,
 	return true;
 }
 
+#ifdef DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE
+enum colorop_kind {
+	COLOROP_KIND_OTHER,
+	COLOROP_KIND_CURVE,
+	COLOROP_KIND_MULT,
+	COLOROP_KIND_CTM_3X4,
+};
+
+struct colorop_info {
+	uint32_t id;
+	enum colorop_kind kind;
+	uint32_t bypass_prop;
+	uint64_t next;
+	uint32_t curve_prop;
+	bool has_gamma22, has_srgb, has_pq125_inv;
+	uint64_t gamma22, srgb, pq125_inv;
+	uint32_t value_prop; // MULTIPLIER or DATA
+};
+
+static bool read_colorop(int fd, uint32_t id, struct colorop_info *info) {
+	*info = (struct colorop_info){ .id = id };
+	drmModeObjectProperties *props =
+		drmModeObjectGetProperties(fd, id, DRM_MODE_OBJECT_COLOROP);
+	if (props == NULL) {
+		return false;
+	}
+	char type_name[32] = {0};
+	for (uint32_t i = 0; i < props->count_props; i++) {
+		drmModePropertyRes *prop = drmModeGetProperty(fd, props->props[i]);
+		if (prop == NULL) {
+			continue;
+		}
+		uint64_t value = props->prop_values[i];
+		if (strcmp(prop->name, "TYPE") == 0) {
+			for (int j = 0; j < prop->count_enums; j++) {
+				if (prop->enums[j].value == value) {
+					snprintf(type_name, sizeof(type_name), "%s", prop->enums[j].name);
+				}
+			}
+		} else if (strcmp(prop->name, "BYPASS") == 0) {
+			info->bypass_prop = prop->prop_id;
+		} else if (strcmp(prop->name, "NEXT") == 0) {
+			info->next = value;
+		} else if (strcmp(prop->name, "CURVE_1D_TYPE") == 0) {
+			info->curve_prop = prop->prop_id;
+			for (int j = 0; j < prop->count_enums; j++) {
+				const char *name = prop->enums[j].name;
+				if (strcmp(name, "Gamma 2.2") == 0) {
+					info->has_gamma22 = true;
+					info->gamma22 = prop->enums[j].value;
+				} else if (strcmp(name, "sRGB EOTF") == 0) {
+					info->has_srgb = true;
+					info->srgb = prop->enums[j].value;
+				} else if (strcmp(name, "PQ 125 Inverse EOTF") == 0) {
+					info->has_pq125_inv = true;
+					info->pq125_inv = prop->enums[j].value;
+				}
+			}
+		} else if (strcmp(prop->name, "MULTIPLIER") == 0 ||
+				strcmp(prop->name, "DATA") == 0) {
+			info->value_prop = prop->prop_id;
+		}
+		drmModeFreeProperty(prop);
+	}
+	drmModeFreeObjectProperties(props);
+
+	if (strcmp(type_name, "1D Curve") == 0) {
+		info->kind = COLOROP_KIND_CURVE;
+	} else if (strcmp(type_name, "Multiplier") == 0) {
+		info->kind = COLOROP_KIND_MULT;
+	} else if (strcmp(type_name, "3x4 Matrix") == 0) {
+		info->kind = COLOROP_KIND_CTM_3X4;
+	}
+	return true;
+}
+
+/* Match one pipeline: EOTF curve -> multiplier -> 3x4 matrix -> PQ 125
+ * inverse EOTF, in order, everything else bypassable. */
+static struct wlr_drm_color_pipeline *match_color_pipeline(int fd, uint32_t first) {
+	struct wlr_drm_color_pipeline *cp = calloc(1, sizeof(*cp));
+	if (cp == NULL) {
+		return NULL;
+	}
+	cp->id = first;
+	int stage = 0;
+	uint64_t id = first;
+	for (int n = 0; id != 0 && n < 32; n++) {
+		struct colorop_info op;
+		if (!read_colorop(fd, (uint32_t)id, &op)) {
+			goto fail;
+		}
+		struct wlr_drm_colorop c = { .id = op.id, .bypass_prop = op.bypass_prop };
+		if (stage == 0 && op.kind == COLOROP_KIND_CURVE &&
+				(op.has_gamma22 || op.has_srgb) && op.bypass_prop) {
+			cp->eotf = c;
+			cp->eotf_curve_prop = op.curve_prop;
+			cp->has_gamma22 = op.has_gamma22;
+			cp->curve_gamma22 = op.gamma22;
+			cp->has_srgb = op.has_srgb;
+			cp->curve_srgb = op.srgb;
+			stage++;
+		} else if (stage == 1 && op.kind == COLOROP_KIND_MULT &&
+				op.value_prop && op.bypass_prop) {
+			cp->mult = c;
+			cp->mult_prop = op.value_prop;
+			stage++;
+		} else if (stage == 2 && op.kind == COLOROP_KIND_CTM_3X4 &&
+				op.value_prop && op.bypass_prop) {
+			cp->ctm = c;
+			cp->ctm_data_prop = op.value_prop;
+			stage++;
+		} else if (stage == 3 && op.kind == COLOROP_KIND_CURVE &&
+				op.has_pq125_inv && op.bypass_prop) {
+			cp->inv_eotf = c;
+			cp->inv_eotf_curve_prop = op.curve_prop;
+			cp->curve_pq125_inv = op.pq125_inv;
+			stage++;
+		} else {
+			if (op.bypass_prop == 0) {
+				goto fail; // can't be skipped
+			}
+			struct wlr_drm_colorop *others = realloc(cp->others,
+				(cp->others_len + 1) * sizeof(*others));
+			if (others == NULL) {
+				goto fail;
+			}
+			cp->others = others;
+			cp->others[cp->others_len++] = c;
+		}
+		id = op.next;
+	}
+	if (stage != 4) {
+		goto fail;
+	}
+	return cp;
+
+fail:
+	free(cp->others);
+	free(cp);
+	return NULL;
+}
+
+static void init_plane_color_pipeline(struct wlr_drm_backend *drm,
+		struct wlr_drm_plane *p) {
+	if (!drm->has_plane_color_pipeline || p->props.color_pipeline == 0 ||
+			p->type != DRM_PLANE_TYPE_PRIMARY) {
+		return;
+	}
+	drmModePropertyRes *prop = drmModeGetProperty(drm->fd, p->props.color_pipeline);
+	if (prop == NULL) {
+		return;
+	}
+	for (int i = 0; i < prop->count_enums && p->color_pipeline == NULL; i++) {
+		uint64_t first = prop->enums[i].value;
+		if (first == 0) {
+			continue; // Bypass
+		}
+		p->color_pipeline = match_color_pipeline(drm->fd, (uint32_t)first);
+		if (p->color_pipeline != NULL) {
+			wlr_log(WLR_INFO, "Plane %"PRIu32": SDR->PQ colour pipeline %"PRIu64
+				" (\"%s\", %zu bypassed ops, gamma2.2=%d srgb=%d)", p->id, first,
+				prop->enums[i].name, p->color_pipeline->others_len,
+				p->color_pipeline->has_gamma22, p->color_pipeline->has_srgb);
+		}
+	}
+	drmModeFreeProperty(prop);
+}
+#else
+static void init_plane_color_pipeline(struct wlr_drm_backend *drm,
+		struct wlr_drm_plane *p) {
+}
+#endif
+
 static bool init_plane(struct wlr_drm_backend *drm,
 		struct wlr_drm_plane *p, const drmModePlane *drm_plane) {
 	uint32_t id = drm_plane->plane_id;
@@ -177,6 +359,7 @@ static bool init_plane(struct wlr_drm_backend *drm,
 	p->id = id;
 	p->props = props;
 	p->initial_crtc_id = drm_plane->crtc_id;
+	init_plane_color_pipeline(drm, p);
 
 	for (size_t i = 0; i < drm_plane->count_formats; ++i) {
 		// Force a LINEAR layout for the cursor if the driver doesn't support
@@ -411,6 +594,13 @@ void finish_drm_resources(struct wlr_drm_backend *drm) {
 		drm_plane_finish_surface(plane);
 		wlr_drm_format_set_finish(&plane->formats);
 		free(plane->cursor_sizes);
+		if (plane->color_ctm_blob != 0) {
+			drmModeDestroyPropertyBlob(drm->fd, plane->color_ctm_blob);
+		}
+		if (plane->color_pipeline != NULL) {
+			free(plane->color_pipeline->others);
+			free(plane->color_pipeline);
+		}
 	}
 
 	free(drm->planes);
@@ -862,6 +1052,13 @@ static bool drm_connector_prepare(struct wlr_drm_connector_state *conn_state, bo
 			!output->adaptive_sync_supported) {
 		wlr_drm_conn_log(conn, WLR_DEBUG,
 				"Can't enable adaptive sync: connector doesn't support VRR");
+		return false;
+	}
+
+	// Plane colour conversion is only implemented by the atomic interface,
+	// and a multi-GPU copy would lose it.
+	if ((state->committed & WLR_OUTPUT_STATE_BUFFER) && state->buffer_color.sdr_to_pq &&
+			(conn->backend->iface != &atomic_iface || conn->backend->parent != NULL)) {
 		return false;
 	}
 

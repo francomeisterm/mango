@@ -488,7 +488,14 @@ bool drm_atomic_connector_prepare(struct wlr_drm_connector_state *state, bool mo
 		return false;
 	}
 
-	if ((state->base->committed & WLR_OUTPUT_STATE_COLOR_REPRESENTATION)) {
+	// With DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE the kernel hides COLOR_ENCODING
+	// and COLOR_RANGE; that only matters for YCbCr buffers.
+	bool rgb_representation =
+		(state->base->color_encoding == WLR_COLOR_ENCODING_NONE ||
+			state->base->color_encoding == WLR_COLOR_ENCODING_IDENTITY) &&
+		(state->base->color_range == WLR_COLOR_RANGE_NONE ||
+			state->base->color_range == WLR_COLOR_RANGE_FULL);
+	if ((state->base->committed & WLR_OUTPUT_STATE_COLOR_REPRESENTATION) && !rgb_representation) {
 		if (crtc->primary->props.color_encoding == 0) {
 			wlr_log(WLR_DEBUG, "Plane %"PRIu32" is missing the COLOR_ENCODING property",
 				crtc->primary->id);

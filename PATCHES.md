@@ -357,3 +357,22 @@ git rebase origin/wl-only        # on branch hdr-effects
     `all`/`scroll_all`, `sdr_nits`, `-p`);
   - reinstall to `~/.local/bin` (copy to a temp name, then `mv`, keeping a
     dated `.bak-` copy).
+
+## Branch `scanout-colorop` (2026-12-15, local only)
+
+On top of `hdr-effects`: direct scanout of **SDR** buffers on an **HDR (PQ)**
+output, with the SDR -> PQ conversion done by the display hardware through the
+primary plane's KMS colour pipeline (`DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE`,
+kernel 6.19+, amdgpu DCN 4.0.1 here).
+
+| Commit | What |
+| :--- | :--- |
+| `5cbf549c` | Gamma 2.2/sRGB EOTF -> multiplier (`sdr_nits`/80, PQ 125 units) -> 3x4 matrix (sdr_gamut -> BT.2020) -> PQ 125 inverse EOTF, same math as the Vulkan composite path. `COLOR_PIPELINE` is written on every primary commit (0 when composing). Refused while the HW cursor is visible. |
+| `eb2858d1` | The cap hides `COLOR_ENCODING`/`COLOR_RANGE`; only require them for YCbCr, or every scanout fails. |
+
+Opt-outs: `WLR_SCENE_NO_PLANE_COLOR=1` (feature off), `WLR_DRM_NO_COLOR_PIPELINE=1` (cap not set).
+Verified 12-15 with WuWa: plane shows the game's XB30 buffers with the pipeline on
+(mult 6.0 = 480 nits), Bypass when the cursor/menu forces composition, no visible
+change on an Alt (cursor) A/B. Known: one amdgpu `ASSERT(false)` WARN in
+`dcn401_set_mcm_luts` (shaper given as distributed points) on first activation; harmless.
+Games need `WAYLANDDRV_DIRECT_TOPLEVEL=1` (wineland) for a single fullscreen surface.

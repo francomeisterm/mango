@@ -402,3 +402,23 @@ values, so it is unchanged.
 Headless can't commit image descriptions (pre-existing, installed build too), so
 the headless check only covers the code path + reload; verify on DP-1 with the
 color-management probe (target_luminance max should equal hdr_max_lum).
+
+## KWin-style HDR: capture roll-off, tone mapping, night light (2026-12-15)
+
+Ported ideas from KWin (master cdc78f4: `ColorPipeline::create`,
+`ColorTonemapper`, night light via the colour pipeline, tone-mapped
+screenshots). Measured headless with `WLR_HEADLESS_HDR=1` (d257c73d) and the
+color-management test clients in `~/Documents/hdr-test/cm-probe/`.
+
+| Commit | What | Opt-out |
+| :--- | :--- | :--- |
+| `ae3ac4a7` | Vulkan texture shader: `wlr_render_texture_options.tone_map` (knee, then max(RGB) compression with slope 1, hue kept; max over BT.2020 optional) | - |
+| `70a2da23` | HDR->SDR capture (screencopy + ext-image-copy-capture, already in the vendored Scroll wlroots): HDR region rolls off into SDR white instead of clipping; SDR content exact | `WLR_CAPTURE_NO_TONEMAP=1` |
+| `78fb8924` | Composite: PQ surfaces whose max_cll (else mastering max) exceeds the output target peak are compressed into it. No metadata = untouched. Direct scanout skips it | `WLR_SCENE_NO_TONEMAP=1` |
+| `3ca07be5` | Night light on PQ outputs: gamma LUT full-scale values -> linear factors on the panel's native channels in the composite matrix; KMS LUT cleared while HDR; non-identity keeps scanout off | - (identity LUT = no effect) |
+
+Headless numbers (pass criteria):
+- tone map, sdr_nits 1000, peak 446, max_cll 1000: 1000/600/300/100 nits -> 176/172/147/89 (off 255/202/147/89).
+- capture, sdr_nits 240: PQ 446/240/120 -> 255/242/186 (clip 255/255/186); SDR white 255.
+- night light, gammastep -O 3500 in HDR: white -> 254/198/139 = 255 * factors^(1/2.2).
+- SDR outputs: identical to the previous build. Vulkan validation: 0 errors.

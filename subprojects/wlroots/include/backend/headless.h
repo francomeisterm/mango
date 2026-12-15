@@ -22,6 +22,10 @@ struct wlr_headless_output {
 
 	struct wl_event_source *frame_timer;
 	int frame_delay; // ms
+	// WLR_HEADLESS_VBLANK=1 (test): a fixed vblank clock like KMS; a commit
+	// is presented at the next vblank, then the frame event follows.
+	int64_t pending_vblank_ns;
+	uint32_t pending_commit_seq;
 };
 
 struct wlr_headless_backend *headless_backend_from_backend(

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <wlr/render/color.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output_layer.h>
@@ -20,6 +21,17 @@ static size_t last_output_num = 0;
 // Test-only: WLR_HEADLESS_HDR=1 makes headless outputs accept BT.2020/PQ image
 // descriptions and render formats, with fake EDID HDR luminances
 // (WLR_HEADLESS_HDR_PEAK, default 446), so HDR paths can be tested headless.
+static bool headless_vblank_clock(void) {
+	const char *env = getenv("WLR_HEADLESS_VBLANK");
+	return env != NULL && strcmp(env, "1") == 0;
+}
+
+static int64_t headless_now_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
 static bool headless_hdr(void) {
 	const char *env = getenv("WLR_HEADLESS_HDR");
 	return env != NULL && strcmp(env, "1") == 0;
@@ -86,7 +98,17 @@ static bool output_commit(struct wlr_output *wlr_output,
 		output_update_refresh(output, state->custom_mode.refresh);
 	}
 
-	if (output_pending_enabled(wlr_output, state)) {
+	if (output_pending_enabled(wlr_output, state) && headless_vblank_clock()) {
+		int32_t mhz = state->committed & WLR_OUTPUT_STATE_MODE ?
+			state->custom_mode.refresh : wlr_output->refresh;
+		int64_t period = 1000000000000LL / (mhz > 0 ? mhz : HEADLESS_DEFAULT_REFRESH);
+		int64_t now = headless_now_ns();
+		int64_t next = (now / period + 1) * period;
+		output->pending_vblank_ns = next;
+		output->pending_commit_seq = wlr_output->commit_seq + 1;
+		int delay_ms = (int)((next - now + 999999) / 1000000);
+		wl_event_source_timer_update(output->frame_timer, delay_ms > 0 ? delay_ms : 1);
+	} else if (output_pending_enabled(wlr_output, state)) {
 		struct wlr_output_event_present present_event = {
 			.commit_seq = wlr_output->commit_seq + 1,
 			.presented = true,
@@ -133,6 +155,20 @@ bool wlr_output_is_headless(const struct wlr_output *wlr_output) {
 
 static int signal_frame(void *data) {
 	struct wlr_headless_output *output = data;
+	if (output->pending_vblank_ns) {
+		int32_t mhz = output->wlr_output.refresh;
+		struct wlr_output_event_present present_event = {
+			.commit_seq = output->pending_commit_seq,
+			.presented = true,
+			.when = {
+				.tv_sec = output->pending_vblank_ns / 1000000000LL,
+				.tv_nsec = output->pending_vblank_ns % 1000000000LL,
+			},
+			.refresh = (int)(1000000000000LL / (mhz > 0 ? mhz : HEADLESS_DEFAULT_REFRESH)),
+		};
+		output->pending_vblank_ns = 0;
+		wlr_output_send_present(&output->wlr_output, &present_event);
+	}
 	wlr_output_send_frame(&output->wlr_output);
 	return 0;
 }

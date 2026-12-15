@@ -1,6 +1,7 @@
 /*
  * See LICENSE file for copyright and license details.
  */
+#include "mango/input/xwayland-eavesdrop.h"
 #include "mango/animation/common.h"
 #include "mango/common/input-event-codes.h"
 #include "mango/common/log.h"
@@ -232,6 +233,7 @@ void cleanup_listeners(void) {
 	if (server.xwayland) {
 		wl_list_remove(&server.new_xwayland_surface_listener.link);
 		wl_list_remove(&server.xwayland_ready_listener.link);
+		xwayland_eavesdrop_finish();
 	}
 #endif
 }
@@ -937,6 +939,7 @@ void setup(void) {
 					  &server.new_xwayland_surface_listener);
 
 		setenv("DISPLAY", server.xwayland->display_name, 1);
+		xwayland_eavesdrop_init();
 	} else {
 		mango_error(
 			true, WLR_ERROR,

@@ -1,3 +1,4 @@
+#include "mango/input/xwayland-eavesdrop.h"
 #include "mango/input/keyboard.h"
 #include "ctype.h"
 #include "mango/common/log.h"
@@ -732,6 +733,9 @@ void mango_handle_keyboard_key(struct wl_listener *listener, void *data) {
 
 	wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
 
+	/* A copy for X11 apps' global hotkeys; never consumes the key. */
+	xwayland_eavesdrop_key(event, syms, nsyms, mods);
+
 	// In overcircle mode, releasing the mode key exits overview.
 	if (server.selected_monitor && server.selected_monitor->ov_tab_layout &&
 		!server.selected_monitor->is_jump_mode &&
@@ -900,6 +904,7 @@ void handle_keyboard_modifiers(struct wl_listener *listener, void *data) {
 		mango_seat_keyboard_notify_modifiers(server.seat,
 											 &group->keyboard->modifiers);
 	}
+	xwayland_eavesdrop_modifiers(&group->keyboard->modifiers);
 
 	xkb_layout_index_t current = xkb_state_serialize_layout(
 		group->keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);

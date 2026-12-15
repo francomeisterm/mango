@@ -640,6 +640,8 @@ typedef struct {
 	int32_t single_scratchpad;
 	int32_t xwayland_persistence;
 	int32_t xwayland_ignore_scale;
+	int32_t xwayland_eavesdrop;
+	int32_t xwayland_eavesdrop_mouse;
 	int32_t syncobj_enable;
 	int32_t tag_carousel;
 	int32_t allow_tearing;

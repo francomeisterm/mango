@@ -356,6 +356,10 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->xwayland_persistence = atoi(value);
 	} else if (strcmp(key, "xwayland_ignore_scale") == 0) {
 		config->xwayland_ignore_scale = atoi(value);
+	} else if (strcmp(key, "xwayland_eavesdrop") == 0) {
+		config->xwayland_eavesdrop = atoi(value);
+	} else if (strcmp(key, "xwayland_eavesdrop_mouse") == 0) {
+		config->xwayland_eavesdrop_mouse = atoi(value);
 	} else if (strcmp(key, "sync_obj_enable") == 0) {
 		config->syncobj_enable = atoi(value);
 	} else if (strcmp(key, "tag_carousel") == 0) {
@@ -2623,6 +2627,8 @@ void set_value_default() {
 	config.single_scratchpad = 1;
 	config.xwayland_persistence = 1;
 	config.xwayland_ignore_scale = 0;
+	config.xwayland_eavesdrop = 0;
+	config.xwayland_eavesdrop_mouse = 0;
 	config.syncobj_enable = 0;
 	config.tag_carousel = 0;
 	config.allow_tearing = TEARING_DISABLED;
@@ -2986,6 +2992,9 @@ void override_config(void) {
 	config.xwayland_persistence = CLAMP_INT(config.xwayland_persistence, 0, 1);
 	config.xwayland_ignore_scale =
 		CLAMP_INT(config.xwayland_ignore_scale, 0, 1);
+	config.xwayland_eavesdrop = CLAMP_INT(config.xwayland_eavesdrop, 0, 3);
+	config.xwayland_eavesdrop_mouse =
+		CLAMP_INT(config.xwayland_eavesdrop_mouse, 0, 1);
 	config.syncobj_enable = CLAMP_INT(config.syncobj_enable, 0, 1);
 	config.drag_tile_to_tile = CLAMP_INT(config.drag_tile_to_tile, 0, 1);
 	config.allow_tearing = CLAMP_INT(config.allow_tearing, 0, 2);

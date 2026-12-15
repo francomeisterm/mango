@@ -1,3 +1,4 @@
+#include "mango/input/xwayland-eavesdrop.h"
 #include "mango/input/pointer.h"
 #include "mango/animation/client.h"
 #include "mango/common/input-event-codes.h"
@@ -562,6 +563,7 @@ handle_cursor_button(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_button_event *event = data;
 
 	ipc_notify_device_event(&event->pointer->base);
+	xwayland_eavesdrop_button(event);
 
 	if (!pointer_process_button_press(event))
 		mango_seat_pointer_notify_button(server.seat, event->time_msec,

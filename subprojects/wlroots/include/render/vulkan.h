@@ -443,6 +443,8 @@ struct wlr_vk_frag_texture_pcr_data {
 	float radius_bottom;
 	float pad;
 	float box[4];
+	// knee, in_max, out_max, mode (0 = off, 1 = max RGB, 2 = max BT.2020)
+	float tone_map[4];
 };
 
 struct wlr_vk_frag_decoration_pcr_data {

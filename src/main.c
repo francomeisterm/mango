@@ -1,6 +1,7 @@
 /*
  * See LICENSE file for copyright and license details.
  */
+#include "mango/input/shake-cursor.h"
 #include "mango/input/xwayland-eavesdrop.h"
 #include "mango/animation/common.h"
 #include "mango/common/input-event-codes.h"
@@ -245,6 +246,7 @@ void cleanup(void) {
 	unset_activation_env();
 
 	ipc_cleanup();
+	shake_cursor_finish();
 	config_watcher_destroy();
 	config_error_nag_destroy();
 	cleanup_listeners();
@@ -800,6 +802,7 @@ void setup(void) {
 				  &server.cursor_button_listener);
 	wl_signal_add(&server.cursor->events.axis, &server.cursor_axis_listener);
 	wl_signal_add(&server.cursor->events.frame, &server.cursor_frame_listener);
+	shake_cursor_init();
 	wl_signal_add(&server.cursor->events.tablet_tool_proximity,
 				  &server.tablet_tool_proximity_listener);
 	wl_signal_add(&server.cursor->events.tablet_tool_axis,

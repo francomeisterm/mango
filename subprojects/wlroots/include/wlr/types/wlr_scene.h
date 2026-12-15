@@ -366,6 +366,10 @@ struct wlr_scene_output {
 		struct wlr_color_transform *prev_supplied_color_transform;
 		struct wlr_color_transform *combined_color_transform;
 		float prev_pq_reference_luminance;
+		// HDR (PQ) outputs: the gamma LUT as linear RGB factors folded into
+		// the composite matrix, and whether a LUT is set on the KMS CRTC.
+		float prev_hdr_gamma_factors[3];
+		bool kms_gamma_applied;
 
 		struct wl_listener output_commit;
 		struct wl_listener output_damage;

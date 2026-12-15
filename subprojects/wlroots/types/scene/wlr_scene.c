@@ -23,6 +23,7 @@
 #include "types/wlr_scene.h"
 #include "util/array.h"
 #include "util/env.h"
+#include "util/matrix.h"
 #include "util/time.h"
 
 #include <wlr/config.h>
@@ -2915,6 +2916,9 @@ struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene,
 
 	scene_output->output = output;
 	scene_output->scene = scene;
+	for (int i = 0; i < 3; i++) {
+		scene_output->prev_hdr_gamma_factors[i] = 1.0f;
+	}
 	wlr_addon_init(&scene_output->addon, &output->addons, scene, &output_addon_impl);
 
 	wlr_damage_ring_init(&scene_output->damage_ring);
@@ -3481,13 +3485,51 @@ static void scene_output_state_attempt_gamma(struct wlr_scene_output *scene_outp
 
 	if (!wlr_output_state_copy(state, &gamma_pending)) {
 		scene_output->gamma_lut_changed = true;
+	} else {
+		scene_output->kms_gamma_applied = scene_output->gamma_lut_color_transform != NULL;
 	}
 	wlr_output_state_finish(&gamma_pending);
 }
 
+/*
+ * Night light on HDR (PQ) outputs, like KWin: a gamma LUT is made for
+ * gamma-encoded SDR signals, so applying it to PQ code values (in KMS or after
+ * the inverse EOTF) tints and clips wrongly. Instead take the LUT's value at
+ * full scale per channel, i.e. gammastep's white point x brightness, as linear
+ * RGB factors (gamma 2.2) and apply them before encoding. Returns false if
+ * there is no LUT or it is (close to) identity.
+ */
+static bool scene_output_hdr_gamma_factors(struct wlr_scene_output *scene_output,
+		float factors[static 3]) {
+	factors[0] = factors[1] = factors[2] = 1.0f;
+	struct wlr_color_transform *lut = scene_output->gamma_lut_color_transform;
+	if (lut == NULL) {
+		return false;
+	}
+	const float one[3] = {1.0f, 1.0f, 1.0f};
+	float enc[3];
+	wlr_color_transform_eval(lut, enc, one);
+	bool identity = true;
+	for (int i = 0; i < 3; i++) {
+		float e = enc[i] < 0 ? 0 : (enc[i] > 1 ? 1 : enc[i]);
+		factors[i] = powf(e, 2.2f);
+		if (fabsf(factors[i] - 1.0f) > 1e-3f) {
+			identity = false;
+		}
+	}
+	if (identity) {
+		factors[0] = factors[1] = factors[2] = 1.0f;
+	} else if (memcmp(factors, scene_output->prev_hdr_gamma_factors, sizeof(float[3])) != 0) {
+		wlr_log(WLR_DEBUG, "HDR night light on %s: linear RGB factors %.4f %.4f %.4f",
+			scene_output->output->name, factors[0], factors[1], factors[2]);
+	}
+	return !identity;
+}
+
 static bool scene_output_combine_color_transforms(
 		struct wlr_scene_output *scene_output, struct wlr_color_transform *supplied,
-		const struct wlr_output_image_description *img_desc, bool render_gamma_lut) {
+		const struct wlr_output_image_description *img_desc, bool render_gamma_lut,
+		const float hdr_gamma_factors[static 3]) {
 	bool result = false;
 	struct wlr_color_transform *color_matrix = NULL;
 	struct wlr_color_transform *inv_eotf = NULL;
@@ -3500,7 +3542,24 @@ static bool scene_output_combine_color_transforms(
 		struct wlr_color_primaries primaries;
 		wlr_color_primaries_from_named(&primaries, img_desc->primaries);
 		float matrix[9];
-		wlr_color_primaries_transform_absolute_colorimetric(&primaries_srgb, &primaries, matrix);
+		if (hdr_gamma_factors[0] != 1.0f || hdr_gamma_factors[1] != 1.0f ||
+				hdr_gamma_factors[2] != 1.0f) {
+			// Night light on PQ: scale the panel's own channels, as a KMS
+			// gamma LUT does on SDR: native->dst * diag(factors) *
+			// sRGB->native. With no native primaries, sRGB stands in.
+			const struct wlr_color_primaries *native =
+				scene_output->output->default_primaries != NULL ?
+				scene_output->output->default_primaries : &primaries_srgb;
+			float to_native[9], from_native[9], scaled[9];
+			wlr_color_primaries_transform_absolute_colorimetric(&primaries_srgb, native, to_native);
+			wlr_color_primaries_transform_absolute_colorimetric(native, &primaries, from_native);
+			for (int i = 0; i < 9; i++) {
+				scaled[i] = to_native[i] * hdr_gamma_factors[i / 3];
+			}
+			wlr_matrix_multiply(matrix, from_native, scaled);
+		} else {
+			wlr_color_primaries_transform_absolute_colorimetric(&primaries_srgb, &primaries, matrix);
+		}
 
 		struct wlr_color_luminances srgb_lum, dst_lum;
 		wlr_color_transfer_function_get_default_luminance(
@@ -3527,7 +3586,9 @@ static bool scene_output_combine_color_transforms(
 	}
 
 	struct wlr_color_transform *gamma_lut = scene_output->gamma_lut_color_transform;
-	if (gamma_lut != NULL && render_gamma_lut) {
+	bool hdr_out = img_desc != NULL &&
+		img_desc->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+	if (gamma_lut != NULL && render_gamma_lut && !hdr_out) {
 		user_gamma = wlr_color_transform_ref(gamma_lut);
 	}
 
@@ -3549,6 +3610,8 @@ static bool scene_output_combine_color_transforms(
 	wlr_color_transform_unref(scene_output->combined_color_transform);
 	scene_output->combined_color_transform = combined;
 	scene_output->prev_pq_reference_luminance = wlr_color_get_pq_reference_luminance();
+	memcpy(scene_output->prev_hdr_gamma_factors, hdr_gamma_factors,
+		sizeof(scene_output->prev_hdr_gamma_factors));
 
 	result = true;
 
@@ -3591,6 +3654,28 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 		}
 		if (scene_output->gamma_lut_color_transform != NULL) {
 			render_gamma_lut = true;
+		}
+	}
+	// On HDR outputs the gamma LUT never goes to KMS: it becomes linear
+	// factors in the composite matrix (see scene_output_hdr_gamma_factors),
+	// which also keeps direct scanout off while night light is active.
+	const struct wlr_output_image_description *pending_desc =
+		output_pending_image_description(output, state);
+	bool hdr_out = pending_desc != NULL &&
+		pending_desc->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ &&
+		output->renderer->features.output_color_transform;
+	float hdr_gamma_factors[3] = {1.0f, 1.0f, 1.0f};
+	if (hdr_out) {
+		render_gamma_lut = scene_output_hdr_gamma_factors(scene_output, hdr_gamma_factors);
+		if (memcmp(hdr_gamma_factors, scene_output->prev_hdr_gamma_factors,
+				sizeof(hdr_gamma_factors)) != 0) {
+			scene_output_damage_whole(scene_output);
+		}
+		if (scene_output->kms_gamma_applied) {
+			wlr_output_state_set_color_transform(state, NULL);
+			scene_output->kms_gamma_applied = false;
+			// Re-apply it to KMS if the output goes back to SDR.
+			scene_output->gamma_lut_changed = true;
 		}
 	}
 	if (scene_cbs.overview_workspaces_enabled()) {
@@ -3767,11 +3852,13 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 			&& scene_output->gamma_lut_color_transform != scene_output->prev_gamma_lut_color_transform)
 			|| scene_output->prev_supplied_color_transform != options->color_transform
 			|| scene_output->prev_pq_reference_luminance != wlr_color_get_pq_reference_luminance()
+			|| memcmp(hdr_gamma_factors, scene_output->prev_hdr_gamma_factors,
+				sizeof(hdr_gamma_factors)) != 0
 			|| (state->committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION)) {
 		const struct wlr_output_image_description *output_description =
 			output_pending_image_description(output, state);
 		if (!scene_output_combine_color_transforms(scene_output, options->color_transform,
-				output_description, render_gamma_lut)) {
+				output_description, render_gamma_lut, hdr_gamma_factors)) {
 			wlr_buffer_unlock(buffer);
 			return false;
 		}
@@ -3914,7 +4001,7 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 			scene_output->out_point);
 	}
 
-	if (!render_gamma_lut) {
+	if (!render_gamma_lut && !hdr_out) {
 		scene_output_state_attempt_gamma(scene_output, state);
 	}
 

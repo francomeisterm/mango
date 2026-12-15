@@ -619,6 +619,10 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "togglejump") == 0) {
 		func = toggle_jump;
 		(*arg).i = atoi(arg_value) == 1;
+	} else if (strcmp(func_name, "global") == 0) {
+		/* global,<app_id>:<id>: a portal GlobalShortcuts shortcut */
+		func = global_shortcut_trigger;
+		(*arg).v = strdup(arg_value);
 	} else if (strcmp(func_name, "magnify") == 0) {
 		/* magnify,+0.5 / magnify,-0.5 relative; magnify,2 absolute; 1 = off */
 		func = magnifier_zoom;

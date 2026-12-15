@@ -38,6 +38,8 @@ static void usage(void) {
 		   "monitors)\n");
 	printf("  get layouts                              List all available "
 		   "layouts\n");
+	printf("  get global-shortcuts                     List shortcuts apps "
+		   "registered (bind with global,<name>)\n");
 	printf(
 		"  get tags <monitor>                       List tags for a monitor\n");
 	printf("  dispatch <func>[,arg...] [client,<id>]   Call a compositor "

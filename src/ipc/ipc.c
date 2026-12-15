@@ -1,3 +1,4 @@
+#include "mango/ext-protocol/global-shortcuts.h"
 #include "mango/ipc/ipc.h"
 #include "mango/ext-protocol/hdr.h"
 #include "mango/common/log.h"
@@ -911,6 +912,8 @@ void handle_command(int client_fd, const char *cmd_raw) {
 		resp = build_monitor_tags_response(m);
 	} else if (strcmp(cmd, "get layouts") == 0) {
 		resp = build_layouts_response();
+	} else if (strcmp(cmd, "get global-shortcuts") == 0) {
+		resp = global_shortcuts_json();
 	} else if (strncmp(cmd, "dispatch ", 9) == 0) {
 		char *dispatch_copy = strdup(cmd_raw + 9);
 		char *out = dispatch_copy, *ptr = dispatch_copy;

@@ -1,3 +1,4 @@
+#include "mango/ext-protocol/global-shortcuts.h"
 #include "mango/input/xwayland-eavesdrop.h"
 #include "mango/input/keyboard.h"
 #include "ctype.h"
@@ -770,10 +771,15 @@ void mango_handle_keyboard_key(struct wl_listener *listener, void *data) {
 		server.last_hold_keycode = keycode;
 	}
 
+	if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED)
+		global_shortcuts_key_released(keycode);
+	else
+		global_shortcuts_set_key_context(keycode);
 	for (i = 0; i < nsyms; i++)
 		handled = keyboard_check_keybinding(event->state, server.session_locked,
 											mods, syms[i], keycode, false) ||
 				  handled;
+	global_shortcuts_set_key_context(0);
 
 	/* The press was swallowed, so swallow its release too. */
 	if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED &&

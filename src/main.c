@@ -1,6 +1,7 @@
 /*
  * See LICENSE file for copyright and license details.
  */
+#include "mango/ext-protocol/global-shortcuts.h"
 #include "mango/manage/magnifier.h"
 #include "mango/input/shake-cursor.h"
 #include "mango/input/xwayland-eavesdrop.h"
@@ -249,6 +250,7 @@ void cleanup(void) {
 	ipc_cleanup();
 	shake_cursor_finish();
 	magnifier_finish();
+	global_shortcuts_finish();
 	config_watcher_destroy();
 	config_error_nag_destroy();
 	cleanup_listeners();
@@ -806,6 +808,7 @@ void setup(void) {
 	wl_signal_add(&server.cursor->events.frame, &server.cursor_frame_listener);
 	shake_cursor_init();
 	magnifier_init();
+	global_shortcuts_init();
 	wl_signal_add(&server.cursor->events.tablet_tool_proximity,
 				  &server.tablet_tool_proximity_listener);
 	wl_signal_add(&server.cursor->events.tablet_tool_axis,

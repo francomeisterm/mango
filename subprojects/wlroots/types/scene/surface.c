@@ -362,9 +362,20 @@ static void surface_reconfigure(struct wlr_scene_surface *scene_surface) {
 	enum wlr_color_named_primaries primaries = WLR_COLOR_NAMED_PRIMARIES_SRGB;
 	const struct wlr_image_description_v1_data *img_desc =
 		wlr_surface_get_image_description_v1_data(surface);
+	float content_peak = 0;
 	if (img_desc != NULL) {
 		tf = wlr_color_manager_v1_transfer_function_to_wlr(img_desc->tf_named);
 		primaries = wlr_color_manager_v1_primaries_to_wlr(img_desc->primaries_named);
+		// Like KWin: max_cll, else the mastering display's peak. Nonsense
+		// (above what PQ can encode) falls back to a typical 1000 nits.
+		if (img_desc->max_cll != 0) {
+			content_peak = img_desc->max_cll;
+		} else if (img_desc->has_mastering_luminance) {
+			content_peak = img_desc->mastering_luminance.max;
+		}
+		if (content_peak > 10000) {
+			content_peak = 1000;
+		}
 	}
 
 	enum wlr_color_encoding color_encoding = WLR_COLOR_ENCODING_NONE;
@@ -410,6 +421,7 @@ static void surface_reconfigure(struct wlr_scene_surface *scene_surface) {
 	}
 	wlr_scene_buffer_set_transfer_function(scene_buffer, tf);
 	wlr_scene_buffer_set_primaries(scene_buffer, primaries);
+	wlr_scene_buffer_set_content_peak(scene_buffer, content_peak);
 	wlr_scene_buffer_set_color_encoding(scene_buffer, color_encoding);
 	wlr_scene_buffer_set_color_range(scene_buffer, color_range);
 

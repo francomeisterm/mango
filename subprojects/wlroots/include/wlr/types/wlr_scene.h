@@ -298,6 +298,9 @@ struct wlr_scene_buffer {
 	enum wlr_color_named_primaries primaries;
 	enum wlr_color_encoding color_encoding;
 	enum wlr_color_range color_range;
+	// Peak luminance the content declares (max_cll, else mastering max), in
+	// cd/m², 0 if unknown. Drives tone mapping on HDR outputs.
+	float content_peak;
 
 	struct {
 		uint64_t active_outputs;
@@ -824,6 +827,13 @@ void wlr_scene_buffer_set_transfer_function(struct wlr_scene_buffer *scene_buffe
 
 void wlr_scene_buffer_set_primaries(struct wlr_scene_buffer *scene_buffer,
 	enum wlr_color_named_primaries primaries);
+
+/**
+ * Set the peak luminance the buffer's content declares, in cd/m² (0 = unknown).
+ * On HDR outputs, PQ content above the output's target peak is tone-mapped.
+ */
+void wlr_scene_buffer_set_content_peak(struct wlr_scene_buffer *scene_buffer,
+	float content_peak);
 
 void wlr_scene_buffer_set_color_encoding(struct wlr_scene_buffer *scene_buffer,
 	enum wlr_color_encoding encoding);

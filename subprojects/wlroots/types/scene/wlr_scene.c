@@ -1822,6 +1822,16 @@ void wlr_scene_buffer_set_primaries(struct wlr_scene_buffer *scene_buffer,
 	scene_node_update(&scene_buffer->node, NULL);
 }
 
+void wlr_scene_buffer_set_content_peak(struct wlr_scene_buffer *scene_buffer,
+		float content_peak) {
+	if (scene_buffer->content_peak == content_peak) {
+		return;
+	}
+
+	scene_buffer->content_peak = content_peak;
+	scene_node_update(&scene_buffer->node, NULL);
+}
+
 void wlr_scene_buffer_set_color_encoding(struct wlr_scene_buffer *scene_buffer,
 		enum wlr_color_encoding color_encoding) {
 	if (scene_buffer->color_encoding == color_encoding) {
@@ -2196,6 +2206,42 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
 }
 
 /**
+ * Like KWin's ColorPipeline::create: PQ content whose declared peak is above
+ * the output's target peak (hdr_target_luminance.max, which the compositor
+ * may override from the user's settings) gets its highlights compressed into
+ * it. Content without metadata is left alone: games and mpv tone-map to the
+ * target we advertise themselves. Units are the blend space, 1.0 = SDR white
+ * (the PQ reference luminance). WLR_SCENE_NO_TONEMAP=1 disables it.
+ */
+static bool get_hdr_tone_map(const struct wlr_scene_buffer *scene_buffer,
+		const struct wlr_output *output, struct wlr_render_tone_map *out) {
+	static int disabled = -1;
+	if (disabled < 0) {
+		const char *env = getenv("WLR_SCENE_NO_TONEMAP");
+		disabled = env != NULL && strcmp(env, "1") == 0;
+	}
+	const struct wlr_output_image_description *img_desc = output->image_description;
+	if (disabled || img_desc == NULL ||
+			img_desc->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ ||
+			scene_buffer->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
+		return false;
+	}
+	float target = output->hdr_target_luminance.max;
+	float peak = scene_buffer->content_peak;
+	if (target <= 0 || peak <= target * 1.001f) {
+		return false;
+	}
+	float ref = wlr_color_get_pq_reference_luminance();
+	*out = (struct wlr_render_tone_map){
+		.knee = 0.75f * target / ref,
+		.in_max = peak / ref,
+		.out_max = target / ref,
+		.bt2020_max = true,
+	};
+	return true;
+}
+
+/**
  * Like gamescope, interpret SDR content on an HDR output as having the display's
  * native primaries instead of sRGB ones. It's a saturation boost, not accuracy.
  * HDR content is left alone. Returns false if the content should be rendered as-is.
@@ -2524,6 +2570,9 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
 		float luminance_multiplier = get_luminance_multiplier(&src_lum, &srgb_lum);
 
+		struct wlr_render_tone_map tone_map;
+		bool use_tone_map = get_hdr_tone_map(scene_buffer, data->output->output, &tone_map);
+
 		scene_buffer_render_blur(scene_buffer, data, entry, &render_region, &opaque,
 			&dst_box, scale, dx, dy, workspace);
 
@@ -2550,6 +2599,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.color_encoding = scene_buffer->color_encoding,
 			.color_range = scene_buffer->color_range,
 			.luminance_multiplier = &luminance_multiplier,
+			.tone_map = use_tone_map ? &tone_map : NULL,
 			.wait_timeline = scene_buffer->wait_timeline,
 			.wait_point = scene_buffer->wait_point,
 		});

@@ -98,11 +98,13 @@ void output_enable_hdr(Monitor *m, struct wlr_output_state *os, bool enabled,
 	 * does not tone-map SDR content down.
 	 */
 	const struct wlr_output *output = m->wlr_output;
-	float edid_max_fall = output->hdr_target_luminance.max_frame_average;
+	// The saved EDID values: output->hdr_target_luminance may hold the
+	// rule's client target (hdr_update_client_target).
+	float edid_max_fall = m->edid_target_max_fall;
 	bool have_metadata = false;
 	if (output->default_primaries != NULL && edid_max_fall > 0) {
 		desc.mastering_display_primaries = *output->default_primaries;
-		desc.mastering_luminance.min = output->hdr_target_luminance.min;
+		desc.mastering_luminance.min = m->edid_target_min;
 		desc.mastering_luminance.max = edid_max_fall;
 		desc.max_cll = edid_max_fall;
 		desc.max_fall = edid_max_fall;
@@ -130,6 +132,56 @@ void output_enable_hdr(Monitor *m, struct wlr_output_state *os, bool enabled,
 
 	m->is_hdr_enabling = true;
 	wlr_output_state_set_image_description(os, &desc);
+	hdr_update_client_target(m);
+}
+
+static void refresh_preferred_iter(struct wlr_scene_buffer *buffer, int sx,
+								   int sy, void *data) {
+	struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (surface)
+		wlr_scene_surface_update_preferred_image_description(surface);
+}
+
+/*
+ * Like KWin's "peak brightness" override: the EDID's desired content
+ * luminance is often the conservative HDR400 figure (446 nits here) while the
+ * panel goes brighter. hdr_max_lum already sets the HDR_OUTPUT_METADATA sent
+ * to the monitor; this makes clients (mpv, games, browsers) target the same
+ * peak through wp_color_management target_luminance / max_cll / max_fall.
+ * Unset rule fields fall back to the EDID values.
+ */
+void hdr_update_client_target(Monitor *m) {
+	struct wlr_output *o = m->wlr_output;
+	float min = m->hdr_min_lum >= 0 ? m->hdr_min_lum : m->edid_target_min;
+	float max = m->hdr_max_lum > 0 ? m->hdr_max_lum : m->edid_target_max;
+	float fall =
+		m->hdr_max_avg_lum > 0 ? m->hdr_max_avg_lum : m->edid_target_max_fall;
+	if (fall > max && max > 0)
+		fall = max;
+
+	if (o->hdr_target_luminance.min == min &&
+		o->hdr_target_luminance.max == max &&
+		o->hdr_target_luminance.max_frame_average == fall)
+		return;
+
+	o->hdr_target_luminance.min = min;
+	o->hdr_target_luminance.max = max;
+	o->hdr_target_luminance.max_frame_average = fall;
+	mango_error(true, WLR_INFO,
+				"HDR client target on %s: min %.4f max %.0f max-fall %.0f",
+				o->name, min, max, fall);
+
+	if (!server.scene || !server.scene->color_manager_v1)
+		return;
+	// Visible surfaces get their new preferred description now; hidden ones
+	// recompute it when they are shown again (scene outputs_update).
+	wlr_scene_node_for_each_buffer(&server.scene->tree.node,
+								   refresh_preferred_iter, NULL);
+	// wp_color_management_output_v1 descriptions are built on request from
+	// the live output; tell their clients to re-fetch (same as sdr_nits).
+	wlr_color_manager_v1_notify_preferred_changed(
+		server.scene->color_manager_v1);
 }
 void output_state_setup_hdr(Monitor *m, bool silent,
 							struct wlr_output_state *state) {

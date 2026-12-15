@@ -376,3 +376,29 @@ Verified 12-15 with WuWa: plane shows the game's XB30 buffers with the pipeline 
 change on an Alt (cursor) A/B. Known: one amdgpu `ASSERT(false)` WARN in
 `dcn401_set_mcm_luts` (shaper given as distributed points) on first activation; harmless.
 Games need `WAYLANDDRV_DIRECT_TOPLEVEL=1` (wineland) for a single fullscreen surface.
+
+## Client HDR target from the monitor rule (2026-12-15)
+
+Like KWin's "peak brightness" override (`DrmOutput::createColorDescription`,
+`maxPeakBrightnessOverride`): `hdr_max_lum` / `hdr_max_avg_lum` / `hdr_min_lum`
+in a `monitor_rule` now also become the output's `hdr_target_luminance`, which
+wlroots sends to clients as wp_color_management `target_luminance` /
+`target_max_cll` / `target_max_fall` (surface preferred and output
+descriptions). Before, the rule only changed HDR_OUTPUT_METADATA and clients
+kept the EDID's conservative figure (446 nits on the XG27). Unset fields fall
+back to the EDID values, which `handle_new_output` saves before any override;
+the HDR_OUTPUT_METADATA default (EDID max-FALL for every level) reads the saved
+values, so it is unchanged.
+
+- `hdr_update_client_target()` (hdr.c), called from `output_enable_hdr` on
+  startup, reload and `togglehdr`; re-sends preferred descriptions to visible
+  surfaces and `image_description_changed` to output descriptions.
+- vendored wlroots: `wlr_scene_surface_update_preferred_image_description()`
+  exported from scene/surface.c, and an output commit with
+  `IMAGE_DESCRIPTION` forces the scene outputs update, so surfaces get a new
+  preferred description when HDR is toggled (they used to keep the old one
+  until they changed outputs).
+
+Headless can't commit image descriptions (pre-existing, installed build too), so
+the headless check only covers the code path + reload; verify on DP-1 with the
+color-management probe (target_luminance max should equal hdr_max_lum).

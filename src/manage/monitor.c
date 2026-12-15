@@ -684,6 +684,9 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 
 	m->wlr_output = wlr_output;
 	m->wlr_output->data = m;
+	m->edid_target_min = wlr_output->hdr_target_luminance.min;
+	m->edid_target_max = wlr_output->hdr_target_luminance.max;
+	m->edid_target_max_fall = wlr_output->hdr_target_luminance.max_frame_average;
 
 	for (i = 0; i < LENGTH(m->layers); i++)
 		wl_list_init(&m->layers[i]);

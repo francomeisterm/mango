@@ -611,6 +611,14 @@ struct wlr_scene_surface *wlr_scene_surface_try_from_buffer(
 	struct wlr_scene_buffer *scene_buffer);
 
 /**
+ * Recompute the surface's preferred image description (wp_color_management)
+ * from the outputs it is on, e.g. after an output's hdr_target_luminance
+ * changed. Clients are only notified if the description changed.
+ */
+void wlr_scene_surface_update_preferred_image_description(
+	struct wlr_scene_surface *surface);
+
+/**
  * Call wlr_surface_send_frame_done() if the surface is visible.
  */
 void wlr_scene_surface_send_frame_done(struct wlr_scene_surface *scene_surface,

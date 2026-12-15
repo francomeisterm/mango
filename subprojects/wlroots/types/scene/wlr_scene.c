@@ -2806,10 +2806,13 @@ static void scene_output_handle_commit(struct wl_listener *listener, void *data)
 		}
 	}
 
+	// IMAGE_DESCRIPTION: re-run outputs_update so surfaces get a new
+	// preferred image description when HDR is toggled on this output.
 	bool force_update = state->committed & (
 		WLR_OUTPUT_STATE_TRANSFORM |
 		WLR_OUTPUT_STATE_SCALE |
-		WLR_OUTPUT_STATE_SUBPIXEL);
+		WLR_OUTPUT_STATE_SUBPIXEL |
+		WLR_OUTPUT_STATE_IMAGE_DESCRIPTION);
 
 	if (force_update || state->committed & (WLR_OUTPUT_STATE_MODE |
 			WLR_OUTPUT_STATE_ENABLED)) {

@@ -418,7 +418,8 @@ color-management test clients in `~/Documents/hdr-test/cm-probe/`.
 | `3ca07be5` | Night light on PQ outputs: gamma LUT full-scale values -> linear factors on the panel's native channels in the composite matrix; KMS LUT cleared while HDR; non-identity keeps scanout off | - (identity LUT = no effect) |
 
 Headless numbers (pass criteria):
-- tone map, sdr_nits 1000, peak 446, max_cll 1000: 1000/600/300/100 nits -> 176/172/147/89 (off 255/202/147/89).
+- tone map (after the `fmaxf(target, sdr_nits)` fix below), sdr_nits 446, peak 446, max_cll 1000: 1000/400/300 nits -> 255/236/213 (off 255/243/213); sdr_nits 480, max_cll 480: identical to off (clients are told 480, so no second tone map).
+- Fix commit: the threshold is the target clients are told, `max(hdr_target_luminance.max, sdr_nits)` (wlr_color_management_v1 never reports a target below SDR white). The first version compared against 446 alone, so at sdr_nits above 446 (the slider goes to 480) content that tone-mapped to the advertised target was compressed again.
 - capture, sdr_nits 240: PQ 446/240/120 -> 255/242/186 (clip 255/255/186); SDR white 255.
 - night light, gammastep -O 3500 in HDR: white -> 254/198/139 = 255 * factors^(1/2.2).
 - SDR outputs: identical to the previous build. Vulkan validation: 0 errors.

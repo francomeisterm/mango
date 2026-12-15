@@ -2227,12 +2227,19 @@ static bool get_hdr_tone_map(const struct wlr_scene_buffer *scene_buffer,
 			scene_buffer->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
 		return false;
 	}
+	// The same peak clients are told (wlr_color_management_v1: target
+	// luminance is never below SDR white), so content that tone-maps to the
+	// advertised target is not compressed a second time.
+	float ref = wlr_color_get_pq_reference_luminance();
 	float target = output->hdr_target_luminance.max;
-	float peak = scene_buffer->content_peak;
-	if (target <= 0 || peak <= target * 1.001f) {
+	if (target <= 0) {
 		return false;
 	}
-	float ref = wlr_color_get_pq_reference_luminance();
+	target = fmaxf(target, ref);
+	float peak = scene_buffer->content_peak;
+	if (peak <= target * 1.001f) {
+		return false;
+	}
 	*out = (struct wlr_render_tone_map){
 		.knee = 0.75f * target / ref,
 		.in_max = peak / ref,

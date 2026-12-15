@@ -181,6 +181,7 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
 | `incnmaster` | `+1/-1` | Increase/Decrease number of master windows. |
 | `setmfact` | `+0.05` | Increase/Decrease master area size. |
 | `set_proportion` | `float` | Set scroller window proportion (0.0–1.0). |
+| `magnify` | `+d`, `-d` or `float` | Screen magnifier on the monitor under the cursor (KWin zoom, proportional): `+0.5`/`-0.5` change it, a plain number sets it (1-16, `1` = off). The point under the cursor stays put, so clicks land where they look; the cursor grows along. |
 | `switch_proportion_preset` | - | Cycle proportion presets of scroller window. |
 | `scroller_stack` | `left/right/up/down` | Move window inside/outside scroller stack by direction. |
 | `incgaps` | `+/-value` | Adjust gap size. |

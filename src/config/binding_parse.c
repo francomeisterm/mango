@@ -619,6 +619,11 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "togglejump") == 0) {
 		func = toggle_jump;
 		(*arg).i = atoi(arg_value) == 1;
+	} else if (strcmp(func_name, "magnify") == 0) {
+		/* magnify,+0.5 / magnify,-0.5 relative; magnify,2 absolute; 1 = off */
+		func = magnifier_zoom;
+		(*arg).f = atof(arg_value);
+		(*arg).i = arg_value[0] == '+' || arg_value[0] == '-';
 	} else if (strcmp(func_name, "set_proportion") == 0) {
 		func = set_proportion;
 		(*arg).f = atof(arg_value);

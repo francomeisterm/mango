@@ -370,6 +370,10 @@ struct wlr_scene_output {
 		// the composite matrix, and whether a LUT is set on the KMS CRTC.
 		float prev_hdr_gamma_factors[3];
 		bool kms_gamma_applied;
+		// Magnifier: render the layout box at (zoom_x, zoom_y) of size
+		// output / zoom over the whole output. 1 = off.
+		float zoom;
+		double zoom_x, zoom_y;
 
 		struct wl_listener output_commit;
 		struct wl_listener output_damage;
@@ -867,6 +871,14 @@ void wlr_scene_output_destroy(struct wlr_scene_output *scene_output);
  */
 void wlr_scene_output_set_position(struct wlr_scene_output *scene_output,
 	int lx, int ly);
+/**
+ * Magnify: render the layout-coordinate box starting at (view_x, view_y) of
+ * size (output logical size / zoom) to the whole output. zoom <= 1 turns it
+ * off. Input is not transformed; callers pick view_x/y so that the point
+ * under the cursor stays put. Disables direct scanout while active.
+ */
+void wlr_scene_output_set_zoom(struct wlr_scene_output *scene_output,
+	float zoom, double view_x, double view_y);
 
 struct wlr_scene_output_state_options {
 	struct wlr_scene_timer *timer;

@@ -15,5 +15,7 @@ void shake_cursor_finish(void);
 void shake_cursor_motion(uint32_t time_msec);
 /* Drop any magnification right away (config reload, cursor theme change). */
 void shake_cursor_reset(void);
+/* Re-apply the cursor scale (shake x magnifier zoom). */
+void shake_cursor_refresh(void);
 
 #endif

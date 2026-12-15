@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/color.h>
 #include <wlr/render/pass.h>
@@ -77,6 +78,31 @@ static struct wlr_swapchain *get_capture_swapchain(struct wlr_output *output, in
 }
 
 /*
+ * Compress HDR highlights, up to the output's target peak, into SDR white.
+ * Units: 1.0 = SDR white (the PQ reference luminance). Off with
+ * WLR_CAPTURE_NO_TONEMAP=1, or when there is no headroom above SDR white.
+ */
+static bool get_capture_tone_map(const struct wlr_output *output,
+		struct wlr_render_tone_map *out) {
+	const char *env = getenv("WLR_CAPTURE_NO_TONEMAP");
+	if (env != NULL && strcmp(env, "1") == 0) {
+		return false;
+	}
+	float in_max = output->hdr_target_luminance.max /
+		wlr_color_get_pq_reference_luminance();
+	if (in_max <= 1.001f) {
+		return false;
+	}
+	*out = (struct wlr_render_tone_map){
+		.knee = 0.75f,
+		.in_max = in_max,
+		.out_max = 1.0f,
+		.bt2020_max = false,
+	};
+	return true;
+}
+
+/*
  * Capture clients expect SDR pixels, but the buffer of an HDR output holds PQ
  * BT.2020. Convert it the opposite way wlr_scene does when it composites SDR
  * content, so that SDR white comes back as full white. PQ content brighter
@@ -137,6 +163,13 @@ static struct wlr_buffer *render_sdr_buffer(struct wlr_output *output,
 		if (boosted && !pixman_region32_empty(&output->unboosted_region)) {
 			options.dst_primaries = NULL;
 			options.clip = &output->unboosted_region;
+			// The unboosted region holds the HDR content: roll its highlights
+			// off into SDR white instead of clipping them, like KWin's
+			// tone-mapped screenshots. SDR content elsewhere stays exact.
+			struct wlr_render_tone_map tone_map;
+			if (get_capture_tone_map(output, &tone_map)) {
+				options.tone_map = &tone_map;
+			}
 			wlr_render_pass_add_texture(pass, &options);
 		}
 		ok = wlr_render_pass_submit(pass);

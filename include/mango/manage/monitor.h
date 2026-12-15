@@ -45,6 +45,8 @@ struct Monitor {
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wl_event_source *skip_frame_timeout;
 	struct wlr_box m;		  /* monitor area, layout-relative */
+	/* render-timing.c (max_render_time) */
+	struct render_timing *rt;
 	/* Magnifier (zoom dispatcher): current, animation start and target. */
 	float zoom, zoom_from, zoom_target;
 	int64_t zoom_anim_start;
@@ -179,6 +181,7 @@ void monitor_stop_skip_frame_timer(Monitor *m);
 int monitor_skip_frame_timeout_callback(void *data);
 void monitor_check_skip_frame_timeout(Monitor *m);
 void handle_output_frame(struct wl_listener *listener, void *data);
+void handle_output_frame_render(Monitor *m);
 void check_vrr_enable(Client *c);
 void handle_renderer_lost(struct wl_listener *listener, void *data);
 void setgaps(int32_t oh, int32_t ov, int32_t ih, int32_t iv);

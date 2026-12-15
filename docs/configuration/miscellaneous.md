@@ -10,6 +10,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
 | `xwayland_persistence` | `1` | Keep XWayland running even when no X11 apps are open (reduces startup lag). |
 | `xwayland_ignore_scale` | `0` | DIsable global scale for xwayland.|
 | `xwayland_eavesdrop` | `0` | Copy keys to X11 apps while a Wayland window has focus, for their global hotkeys (push-to-talk). `0` off, `1` non-character keys only (F-keys, modifiers, media keys), `2` also keys pressed with Ctrl/Alt/Super, `3` all keys. Never while locked. Like KWin's "Legacy X11 app support". |
+| `max_render_time` | `0` | Composite late, just before the next vblank, for lower latency (KWin's render loop, sway's max_render_time). `0` off, `auto` (or `-1`) measures CPU+GPU frame time and adds a margin that grows after a missed vblank, a number is a fixed budget in ms. Not used while VRR or tearing is active. |
 | `shake_cursor` | `0` | Shake the mouse to find the cursor: it grows for 2 s (KWin's shake cursor). |
 | `shake_cursor_sensitivity` | `4.0` | How much shaking: pointer path length over its bounding-box diagonal within 1 s (1.5-20; lower triggers sooner). |
 | `shake_cursor_magnification` | `3.0` | Cursor size on the first shake (1.5-8); each further shake adds 1, up to 8. |

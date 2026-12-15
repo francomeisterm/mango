@@ -468,6 +468,7 @@ typedef struct {
 	float workspace_overview_scroll_decel_gain;
 	float overcircle_center_ratio;
 	int32_t shake_cursor;
+	float max_render_time; /* 0 off, -1 auto, else ms */
 	float shake_cursor_sensitivity;
 	float shake_cursor_magnification;
 	char *jump_labels;

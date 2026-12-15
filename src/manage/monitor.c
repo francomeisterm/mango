@@ -1,3 +1,4 @@
+#include "mango/manage/render-timing.h"
 #include "mango/manage/monitor.h"
 #include "mango/animation/client.h"
 #include "mango/animation/common.h"
@@ -408,8 +409,11 @@ bool mango_scene_output_commit(struct wlr_scene_output *scene_output,
 	struct wlr_scene_output_state_options opts = {0};
 	if (m->icc_transform && !has_img_desc)
 		opts.color_transform = m->icc_transform;
-	if (!wlr_scene_output_build_state(scene_output, state, &opts))
+	render_timing_before_commit(m, &opts);
+	if (!wlr_scene_output_build_state(scene_output, state, &opts)) {
+		render_timing_after_commit(m, false);
 		return false;
+	}
 
 	if (frame_allow_tearing) {
 		state->tearing_page_flip = true;
@@ -433,6 +437,7 @@ bool mango_scene_output_commit(struct wlr_scene_output *scene_output,
 		state->tearing_page_flip = false;
 		committed = wlr_output_commit_state(wlr_output, state);
 	}
+	render_timing_after_commit(m, committed);
 	if (committed) {
 		if (state == &m->pending) {
 			wlr_output_state_finish(&m->pending);
@@ -880,6 +885,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Sets up the listeners.
 	LISTEN(&wlr_output->events.frame, &m->frame, handle_output_frame);
+	render_timing_monitor_init(m);
 	LISTEN(&wlr_output->events.destroy, &m->destroy, handle_output_destroy);
 	LISTEN(&wlr_output->events.request_state, &m->request_state,
 		   handle_output_request_state);
@@ -933,6 +939,7 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
 
 	wl_list_remove(&m->destroy.link);
 	wl_list_remove(&m->frame.link);
+	render_timing_monitor_finish(m);
 	wl_list_remove(&m->link);
 	wl_list_remove(&m->request_state.link);
 	if (m->lock_surface)
@@ -1378,6 +1385,18 @@ void monitor_check_skip_frame_timeout(Monitor *m) {
 
 void handle_output_frame(struct wl_listener *listener, void *data) {
 	Monitor *m = wl_container_of(listener, m, frame);
+
+	if (server.session && !server.session->active)
+		return;
+	if (!m->wlr_output->enabled || !server.allow_frame_scheduling)
+		return;
+	/* max_render_time: composite just before the next vblank instead. */
+	if (render_timing_defer(m))
+		return;
+	handle_output_frame_render(m);
+}
+
+void handle_output_frame_render(Monitor *m) {
 	Client *c = NULL, *tmp = NULL;
 	LayerSurface *l = NULL, *tmpl = NULL;
 	int32_t i;

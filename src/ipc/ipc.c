@@ -1,3 +1,4 @@
+#include "mango/manage/render-timing.h"
 #include "mango/ext-protocol/global-shortcuts.h"
 #include "mango/ipc/ipc.h"
 #include "mango/ext-protocol/hdr.h"
@@ -668,6 +669,7 @@ cJSON *build_monitor_json(Monitor *m) {
 	cJSON_AddNumberToObject(resp, "sdr_nits", hdr_get_sdr_nits());
 	cJSON_AddNumberToObject(resp, "sdr_gamut", hdr_get_sdr_gamut());
 	cJSON_AddBoolToObject(resp, "is_vrr", m->is_vrr_enabling);
+	render_timing_json(m, resp);
 	cJSON_AddNumberToObject(resp, "x", m->m.x);
 	cJSON_AddNumberToObject(resp, "y", m->m.y);
 	cJSON_AddNumberToObject(resp, "width", m->m.width);

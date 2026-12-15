@@ -169,12 +169,20 @@ static void handle_scene_buffer_outputs_update(
 	wlr_fractional_scale_v1_notify_scale(surface->surface, scale);
 	wlr_surface_set_preferred_buffer_scale(surface->surface, ceil(scale));
 
-	if (scene->color_manager_v1 != NULL) {
-		struct wlr_image_description_v1_data img_desc = {0};
-		get_surface_preferred_image_description(surface->surface, &img_desc);
-		wlr_color_manager_v1_set_surface_preferred_image_description(scene->color_manager_v1,
-			surface->surface, &img_desc);
+	wlr_scene_surface_update_preferred_image_description(surface);
+}
+
+void wlr_scene_surface_update_preferred_image_description(
+		struct wlr_scene_surface *surface) {
+	struct wlr_scene *scene = scene_node_get_root(&surface->buffer->node);
+	if (scene->color_manager_v1 == NULL) {
+		return;
 	}
+	struct wlr_image_description_v1_data img_desc = {0};
+	get_surface_preferred_image_description(surface->surface, &img_desc);
+	// Sends preferred_changed only if the description actually changed.
+	wlr_color_manager_v1_set_surface_preferred_image_description(scene->color_manager_v1,
+		surface->surface, &img_desc);
 }
 
 static void handle_scene_buffer_output_sample(

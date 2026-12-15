@@ -102,6 +102,9 @@ struct Monitor {
 	float hdr_max_avg_lum;
 	// Bypass the EDID-derived capability checks (DisplayID-only panels).
 	bool hdr_force;
+	// wlr_output->hdr_target_luminance as the backend read it from the EDID,
+	// before hdr_update_client_target() overrides it from the rule.
+	float edid_target_min, edid_target_max, edid_target_max_fall;
 	struct wlr_color_transform
 		*icc_transform; /* ICC transform loaded from the ICC file. */
 	char icc_path[PATH_MAX];

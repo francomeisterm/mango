@@ -34,5 +34,8 @@ void hdr_apply_sdr_gamut(float wideness);
 float hdr_get_sdr_gamut(void);
 int32_t set_sdr_gamut(const Arg *arg);
 void hdr_apply_config(bool startup);
+/* Luminance HDR clients are asked to target on this output: the monitor
+ * rule's hdr_max_lum / hdr_max_avg_lum / hdr_min_lum, else the EDID's. */
+void hdr_update_client_target(Monitor *m);
 
 #endif

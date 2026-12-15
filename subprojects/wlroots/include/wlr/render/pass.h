@@ -84,6 +84,19 @@ enum wlr_scale_filter_mode {
 	WLR_SCALE_FILTER_NEAREST,
 };
 
+/**
+ * Values up to knee are kept. Above it, max(R, G, B) is compressed so that
+ * in_max lands on out_max: y = knee + d / (1 + d * (1 / (out_max - knee) -
+ * 1 / (in_max - knee))), d = x - knee, with slope 1 at the knee. RGB is scaled
+ * by y / x, keeping hue. If bt2020_max is set, the maximum is taken over the
+ * BT.2020 components (the blend space being sRGB primaries), i.e. what a
+ * BT.2020 output clips on.
+ */
+struct wlr_render_tone_map {
+	float knee, in_max, out_max;
+	bool bt2020_max;
+};
+
 struct wlr_render_texture_options {
 	/* Output transformation */
 	bool swap_xy;
@@ -119,6 +132,12 @@ struct wlr_render_texture_options {
 	enum wlr_color_range color_range;
 	/* Default: 1.0 */
 	const float *luminance_multiplier;
+	/*
+	 * Highlight compression, applied after luminance_multiplier and the
+	 * primaries conversion, in those units (blend space: 1.0 = SDR white).
+	 * Leave NULL to disable. Only implemented by the Vulkan renderer.
+	 */
+	const struct wlr_render_tone_map *tone_map;
 
 	/* Wait for a timeline synchronization point before texturing.
 	 *

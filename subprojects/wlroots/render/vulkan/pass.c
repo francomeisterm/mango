@@ -858,6 +858,14 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 			options->dst_box.x, options->dst_box.y, options->dst_box.width, options->dst_box.height,
 		},
 	};
+	const struct wlr_render_tone_map *tm = options->tone_map;
+	if (tm != NULL && tm->in_max > tm->out_max && tm->out_max > tm->knee &&
+			tm->knee >= 0) {
+		frag_pcr_data.tone_map[0] = tm->knee;
+		frag_pcr_data.tone_map[1] = tm->in_max;
+		frag_pcr_data.tone_map[2] = tm->out_max;
+		frag_pcr_data.tone_map[3] = tm->bt2020_max ? 2 : 1;
+	}
 	encode_color_matrix(color_matrix, frag_pcr_data.matrix);
 
 	bind_pipeline(pass, pipe->vk);

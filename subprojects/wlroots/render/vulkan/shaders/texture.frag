@@ -17,6 +17,7 @@ layout(push_constant, row_major) uniform UBO {
 	float radius_bottom;
 	float pad;
 	vec4 box;
+	vec4 tone_map; // knee, in_max, out_max, mode (0 off, 1 max RGB, 2 max BT.2020)
 } data;
 
 layout (constant_id = 0) const int TEXTURE_TRANSFORM = 0;
@@ -80,6 +81,25 @@ float fw2(float r, vec2 p) {
     return 0.5 * r / max(ap.x, ap.y);
 }
 
+// Highlight compression on max(R, G, B), see struct wlr_render_tone_map.
+vec3 tone_map(vec3 rgb) {
+	float knee = data.tone_map.x;
+	// sRGB -> BT.2020 primaries (ITU-R BT.2087), row-major as written
+	mat3 srgb_to_bt2020 = transpose(mat3(
+		0.627404, 0.329283, 0.043313,
+		0.069097, 0.919540, 0.011362,
+		0.016391, 0.088013, 0.895595));
+	vec3 m_rgb = data.tone_map.w > 1.5 ? srgb_to_bt2020 * rgb : rgb;
+	float m = max(m_rgb.r, max(m_rgb.g, m_rgb.b));
+	if (m <= knee) {
+		return rgb;
+	}
+	float d = m - knee;
+	float k = 1.0 / (data.tone_map.z - knee) - 1.0 / (data.tone_map.y - knee);
+	float y = knee + d / (1.0 + d * k);
+	return rgb * (y / m);
+}
+
 void main() {
 	vec4 in_color = textureLod(tex, uv, 0);
 
@@ -108,6 +128,10 @@ void main() {
 	rgb *= data.luminance_multiplier;
 
 	rgb = mat3(data.matrix) * rgb;
+
+	if (data.tone_map.w > 0.5) {
+		rgb = tone_map(rgb);
+	}
 
 	// Back to pre-multiplied alpha
 	out_color = vec4(rgb * alpha, alpha);

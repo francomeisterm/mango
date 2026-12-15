@@ -1,3 +1,4 @@
+#include "mango/manage/magnifier.h"
 #include "mango/input/shake-cursor.h"
 #include "mango/common/server.h"
 #include "mango/config/parse.h"
@@ -37,7 +38,8 @@ static int64_t now_msec(void) {
 static void apply_scale(double s) {
 	shake.current = s;
 	if (server.cursor && server.output_layout)
-		wlr_cursor_set_scale(server.cursor, (float)s);
+		wlr_cursor_set_scale(server.cursor,
+							 (float)s * magnifier_cursor_scale());
 }
 
 static double ease_in_out_cubic(double t) {
@@ -141,6 +143,8 @@ void shake_cursor_motion(uint32_t time_msec) {
 	animate_to(fmin(mag, SHAKE_MAX_MAGNIFICATION));
 	wl_event_source_timer_update(shake.deflate_timer, SHAKE_HOLD_MS);
 }
+
+void shake_cursor_refresh(void) { apply_scale(shake.current); }
 
 void shake_cursor_reset(void) {
 	shake.n = 0;

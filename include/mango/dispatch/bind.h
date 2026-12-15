@@ -51,6 +51,7 @@ int32_t set_sdr_nits(const Arg *arg);
 int32_t set_sdr_gamut(const Arg *arg);
 int32_t toggle_jump(const Arg *arg);
 int32_t set_proportion(const Arg *arg);
+int32_t magnifier_zoom(const Arg *arg);
 int32_t switch_proportion_preset(const Arg *arg);
 int32_t zoom(const Arg *arg);
 int32_t tag_silent(const Arg *arg);

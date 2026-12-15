@@ -2926,6 +2926,7 @@ struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene,
 	for (int i = 0; i < 3; i++) {
 		scene_output->prev_hdr_gamma_factors[i] = 1.0f;
 	}
+	scene_output->zoom = 1.0f;
 	wlr_addon_init(&scene_output->addon, &output->addons, scene, &output_addon_impl);
 
 	wlr_damage_ring_init(&scene_output->damage_ring);
@@ -3033,6 +3034,22 @@ struct wlr_scene_output *wlr_scene_get_scene_output(struct wlr_scene *scene,
 	struct wlr_scene_output *scene_output =
 		wl_container_of(addon, scene_output, addon);
 	return scene_output;
+}
+
+void wlr_scene_output_set_zoom(struct wlr_scene_output *scene_output,
+		float zoom, double view_x, double view_y) {
+	if (!(zoom > 1.0f)) {
+		zoom = 1.0f;
+		view_x = view_y = 0;
+	}
+	if (zoom == scene_output->zoom && view_x == scene_output->zoom_x &&
+			view_y == scene_output->zoom_y) {
+		return;
+	}
+	scene_output->zoom = zoom;
+	scene_output->zoom_x = view_x;
+	scene_output->zoom_y = view_y;
+	scene_output_damage_whole(scene_output);
 }
 
 void wlr_scene_output_set_position(struct wlr_scene_output *scene_output,
@@ -3721,6 +3738,15 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	wlr_output_transform_coords(render_data.transform,
 		&render_data.trans_width, &render_data.trans_height);
 
+	bool zoomed = scene_output->zoom > 1.0f;
+	if (zoomed) {
+		// Damage tracking is in unzoomed output coordinates: redraw all.
+		render_data.scale *= scene_output->zoom;
+		render_data.logical.x = (int)floor(scene_output->zoom_x);
+		render_data.logical.y = (int)floor(scene_output->zoom_y);
+		scene_output_damage_whole(scene_output);
+	}
+
 	render_data.logical.width = render_data.trans_width / render_data.scale;
 	render_data.logical.height = render_data.trans_height / render_data.scale;
 
@@ -3789,7 +3815,7 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// - There are no color transforms that need to be applied
 	// - Damage highlight debugging is not enabled
 	enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
-	if (options->color_transform == NULL && !render_gamma_lut && list_len == 1
+	if (options->color_transform == NULL && !render_gamma_lut && !zoomed && list_len == 1
 			&& debug_damage != WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
 		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data);
 	}
@@ -3924,7 +3950,8 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 				scene_node_opaque_region(entry->node, entry->x, entry->y, &opaque);
 				pixman_region32_intersect(&opaque, &opaque, &entry->node->visible);
 
-				pixman_region32_translate(&opaque, -scene_output->x, -scene_output->y);
+				pixman_region32_translate(&opaque, -render_data.logical.x,
+					-render_data.logical.y);
 				logical_to_buffer_coords(&opaque, &render_data, false);
 				pixman_region32_subtract(&background, &background, &opaque);
 				pixman_region32_fini(&opaque);

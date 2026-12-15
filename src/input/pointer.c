@@ -1,3 +1,4 @@
+#include "mango/manage/magnifier.h"
 #include "mango/input/shake-cursor.h"
 #include "mango/input/xwayland-eavesdrop.h"
 #include "mango/input/pointer.h"
@@ -920,6 +921,7 @@ void handle_cursor_motion_absolute(struct wl_listener *listener, void *data) {
 	dy = ly - server.cursor->y;
 	pointer_process_motion(event->time_msec, &event->pointer->base, dx, dy, dx,
 						   dy);
+	magnifier_cursor_moved();
 	shake_cursor_motion(event->time_msec);
 }
 
@@ -1513,6 +1515,7 @@ void handle_cursor_motion(struct wl_listener *listener, void *data) {
 	pointer_process_motion(event->time_msec, &event->pointer->base,
 						   event->delta_x, event->delta_y, event->unaccel_dx,
 						   event->unaccel_dy);
+	magnifier_cursor_moved();
 	shake_cursor_motion(event->time_msec);
 	toggle_hotarea(server.cursor->x, server.cursor->y);
 }

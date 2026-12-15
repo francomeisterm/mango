@@ -45,6 +45,9 @@ struct Monitor {
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wl_event_source *skip_frame_timeout;
 	struct wlr_box m;		  /* monitor area, layout-relative */
+	/* Magnifier (zoom dispatcher): current, animation start and target. */
+	float zoom, zoom_from, zoom_target;
+	int64_t zoom_anim_start;
 	struct wlr_box w;		  /* window area, layout-relative */
 	struct wl_list layers[4]; /* LayerSurface::link */
 	uint32_t seltags;

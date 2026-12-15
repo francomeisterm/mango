@@ -10,6 +10,9 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
 | `xwayland_persistence` | `1` | Keep XWayland running even when no X11 apps are open (reduces startup lag). |
 | `xwayland_ignore_scale` | `0` | DIsable global scale for xwayland.|
 | `xwayland_eavesdrop` | `0` | Copy keys to X11 apps while a Wayland window has focus, for their global hotkeys (push-to-talk). `0` off, `1` non-character keys only (F-keys, modifiers, media keys), `2` also keys pressed with Ctrl/Alt/Super, `3` all keys. Never while locked. Like KWin's "Legacy X11 app support". |
+| `shake_cursor` | `0` | Shake the mouse to find the cursor: it grows for 2 s (KWin's shake cursor). |
+| `shake_cursor_sensitivity` | `4.0` | How much shaking: pointer path length over its bounding-box diagonal within 1 s (1.5-20; lower triggers sooner). |
+| `shake_cursor_magnification` | `3.0` | Cursor size on the first shake (1.5-8); each further shake adds 1, up to 8. |
 | `xwayland_eavesdrop_mouse` | `0` | Also copy extra mouse buttons (not left/right/middle) to X11 apps. |
 | `sync_obj_enable` | `1` | Enable `drm_syncobj` timeline support (helps with gaming stutter/lag). **Requires restart.** |
 | `allow_lock_transparent` | `0` | Allow the lock screen to be transparent. |

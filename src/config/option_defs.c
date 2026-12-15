@@ -662,6 +662,12 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->workspace_overview_scroll_decel_gain = atof(value);
 	} else if (strcmp(key, "overcircle_center_ratio") == 0) {
 		config->overcircle_center_ratio = atof(value);
+	} else if (strcmp(key, "shake_cursor") == 0) {
+		config->shake_cursor = atoi(value);
+	} else if (strcmp(key, "shake_cursor_sensitivity") == 0) {
+		config->shake_cursor_sensitivity = atof(value);
+	} else if (strcmp(key, "shake_cursor_magnification") == 0) {
+		config->shake_cursor_magnification = atof(value);
 	} else if (strcmp(key, "jump_labels") == 0) {
 		if (config->jump_labels)
 			free(config->jump_labels);
@@ -2695,6 +2701,9 @@ void set_value_default() {
 	config.workspace_overview_scroll_decel_start_interval = 50;
 	config.workspace_overview_scroll_decel_gain = 0.5f;
 	config.overcircle_center_ratio = 0.5f;
+	config.shake_cursor = 0;
+	config.shake_cursor_sensitivity = 4.0f;
+	config.shake_cursor_magnification = 3.0f;
 	config.cursor_hide_timeout = 0;
 	config.cursor_hide_on_keypress = 0;
 	config.axis_bind_apply_timeout = 100;
@@ -3004,6 +3013,11 @@ void override_config(void) {
 		CLAMP_FLOAT(config.workspace_overview_scroll_decel_gain, 0.0f, 1.0f);
 	config.overcircle_center_ratio =
 		CLAMP_FLOAT(config.overcircle_center_ratio, 0.1f, 0.9f);
+	config.shake_cursor = CLAMP_INT(config.shake_cursor, 0, 1);
+	config.shake_cursor_sensitivity =
+		CLAMP_FLOAT(config.shake_cursor_sensitivity, 1.5f, 20.0f);
+	config.shake_cursor_magnification =
+		CLAMP_FLOAT(config.shake_cursor_magnification, 1.5f, 8.0f);
 	config.xwayland_persistence = CLAMP_INT(config.xwayland_persistence, 0, 1);
 	config.xwayland_ignore_scale =
 		CLAMP_INT(config.xwayland_ignore_scale, 0, 1);

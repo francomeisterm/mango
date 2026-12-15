@@ -1,3 +1,4 @@
+#include "mango/input/shake-cursor.h"
 #include "mango/config/internal.h"
 #include "mango/config/parse.h"
 
@@ -334,6 +335,7 @@ void reapply_cursor_style(void) {
 		server.hide_cursor_source = NULL;
 	}
 
+	shake_cursor_reset();
 	wlr_cursor_unset_image(server.cursor);
 
 	wlr_cursor_set_surface(server.cursor, NULL, 0, 0);

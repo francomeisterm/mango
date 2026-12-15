@@ -598,12 +598,14 @@ int32_t keyboard_check_keybinding(uint32_t state, bool is_locked, uint32_t mods,
 	const KeyBinding *k;
 	int32_t ji;
 
-	if (is_keyboard_shortcut_inhibitor(
-			server.seat->keyboard_state.focused_surface)) {
-		return false;
-	}
+	/* An inhibitor (a game grabbing the keyboard) blocks bindings, except
+	 * portal global shortcuts: push-to-talk must work in-game. */
+	bool inhibited = is_keyboard_shortcut_inhibitor(
+		server.seat->keyboard_state.focused_surface);
 
 	for (ji = 0; ji < config.key_bindings_count; ji++) {
+		if (inhibited && config.key_bindings[ji].func != global_shortcut_trigger)
+			continue;
 		if (is_locked && config.key_bindings[ji].islockapply == false)
 			continue;
 

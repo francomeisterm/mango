@@ -423,3 +423,31 @@ Headless numbers (pass criteria):
 - capture, sdr_nits 240: PQ 446/240/120 -> 255/242/186 (clip 255/255/186); SDR white 255.
 - night light, gammastep -O 3500 in HDR: white -> 254/198/139 = 255 * factors^(1/2.2).
 - SDR outputs: identical to the previous build. Vulkan validation: 0 errors.
+
+## KWin extras: eavesdrop, shake, magnifier, global shortcuts, render timing (2026-12-15)
+
+All off by default. Headless tests (virtual keyboard/pointer clients, XI2
+raw listener, private D-Bus session with xdg-desktop-portal, and the
+`WLR_HEADLESS_VBLANK=1` vblank clock from `c198c501`).
+
+| Commit | What | Option / use |
+| :--- | :--- | :--- |
+| `9e6177eb` | Copy keys (and extra mouse buttons) to Xwayland while a Wayland window has focus, for X11 apps' global hotkeys (KWin "Legacy X11 app support") | `xwayland_eavesdrop=0..3`, `xwayland_eavesdrop_mouse` |
+| `a1268070` | Shake the mouse to find the cursor (KWin ShakeDetector, 2 s, +1 per shake) | `shake_cursor`, `_sensitivity`, `_magnification` |
+| `fc8184f1` | Screen magnifier, proportional tracking (input needs no remap), `wlr_scene_output_set_zoom` in the vendored scene | `magnify,+0.5` / `-0.5` / `1` |
+| `99ae3ed3` + this | `hyprland-global-shortcuts-v1` so xdg-desktop-portal-hyprland serves the GlobalShortcuts portal; fires through shortcut inhibitors | `bind[p]=...,global,<app_id>:<id>`, `mmsg get global-shortcuts` |
+| `f7831c24` | Late compositing: render at next vblank - budget (timerfd), auto budget from CPU+GPU frame times + margin that learns from missed vblanks | `max_render_time=0/auto/N`, `mmsg get monitor` -> `render_timing` |
+
+Headless numbers:
+- eavesdrop mode 1: F9 reaches the X root, `a`/Ctrl+a do not; mode 2 adds Ctrl+a; side button with `_mouse=1`, never left.
+- shake: 13x22 -> 65x106 cursor, back after 2.5 s; slow moves do nothing.
+- magnify 2 at x=640: bar edges 334/654 -> 28/668; at x=0 -> 28/669; 4x -> 56.
+- global: protocol pressed/released 300 ms apart for a 300 ms key; portal end to end (Registry, CreateSession, BindShortcuts) -> Activated/Deactivated 400 ms apart.
+- render timing at 60 Hz: composite->vblank 16.08 ms off, 1.75 ms auto (0 missed), 3.98 ms with 4; 0.05 ms budget -> misses detected.
+
+RemoteDesktop (not mango code): xdg-desktop-portal-luminous 0.1.22 works over
+mango's virtual keyboard/pointer, but its default dmabuf capture is black on
+the Vulkan renderer (gbm buffers with modifier INVALID: "Format XR24 can't be
+used with modifier INVALID"); `LUMIOUS_HEADLESS=1` (shm) gives correct frames.
+The xdg-desktop-portal RemoteDesktop session uses the ScreenCast backend, so
+routing it means ScreenCast=luminous too.

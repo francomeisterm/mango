@@ -1,6 +1,8 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+#include <wlr/render/color.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output_layer.h>
 #include <wlr/util/log.h>
@@ -14,6 +16,14 @@ static const uint32_t SUPPORTED_OUTPUT_STATE =
 	WLR_OUTPUT_STATE_MODE;
 
 static size_t last_output_num = 0;
+
+// Test-only: WLR_HEADLESS_HDR=1 makes headless outputs accept BT.2020/PQ image
+// descriptions and render formats, with fake EDID HDR luminances
+// (WLR_HEADLESS_HDR_PEAK, default 446), so HDR paths can be tested headless.
+static bool headless_hdr(void) {
+	const char *env = getenv("WLR_HEADLESS_HDR");
+	return env != NULL && strcmp(env, "1") == 0;
+}
 
 static struct wlr_headless_output *headless_output_from_output(
 		struct wlr_output *wlr_output) {
@@ -31,9 +41,19 @@ static void output_update_refresh(struct wlr_headless_output *output,
 	output->frame_delay = 1000000 / refresh;
 }
 
+static size_t output_get_gamma_size(struct wlr_output *wlr_output) {
+	return headless_hdr() ? 256 : 0;
+}
+
 static bool output_test(struct wlr_output *wlr_output,
 		const struct wlr_output_state *state) {
-	uint32_t unsupported = state->committed & ~SUPPORTED_OUTPUT_STATE;
+	uint32_t supported = SUPPORTED_OUTPUT_STATE;
+	if (headless_hdr()) {
+		// COLOR_TRANSFORM: a fake KMS gamma LUT (accepted, not applied).
+		supported |= WLR_OUTPUT_STATE_IMAGE_DESCRIPTION |
+			WLR_OUTPUT_STATE_RENDER_FORMAT | WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+	}
+	uint32_t unsupported = state->committed & ~supported;
 	if (unsupported != 0) {
 		wlr_log(WLR_DEBUG, "Unsupported output state fields: 0x%"PRIx32,
 			unsupported);
@@ -101,6 +121,7 @@ static void output_destroy(struct wlr_output *wlr_output) {
 static const struct wlr_output_impl output_impl = {
 	.destroy = output_destroy,
 	.test = output_test,
+	.get_gamma_size = output_get_gamma_size,
 	.commit = output_commit,
 	.set_cursor = output_set_cursor,
 	.move_cursor = output_move_cursor,
@@ -137,6 +158,25 @@ struct wlr_output *wlr_headless_add_output(struct wlr_backend *wlr_backend,
 	wlr_output_state_finish(&state);
 
 	output_update_refresh(output, 0);
+
+	if (headless_hdr()) {
+		const char *peak_env = getenv("WLR_HEADLESS_HDR_PEAK");
+		float peak = peak_env != NULL ? strtof(peak_env, NULL) : 446.0f;
+		wlr_output->supported_primaries =
+			WLR_COLOR_NAMED_PRIMARIES_SRGB | WLR_COLOR_NAMED_PRIMARIES_BT2020;
+		wlr_output->supported_transfer_functions =
+			WLR_COLOR_TRANSFER_FUNCTION_SRGB | WLR_COLOR_TRANSFER_FUNCTION_GAMMA22 |
+			WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+		wlr_output->hdr_target_luminance.min = 0.1043f;
+		wlr_output->hdr_target_luminance.max = peak;
+		wlr_output->hdr_target_luminance.max_frame_average = peak;
+		// A P3-like native gamut, so the SDR gamut boost paths run too.
+		static const struct wlr_color_primaries p3 = {
+			.red = { 0.680, 0.320 }, .green = { 0.265, 0.690 },
+			.blue = { 0.150, 0.060 }, .white = { 0.3127, 0.3290 },
+		};
+		wlr_output->default_primaries = &p3;
+	}
 
 	size_t output_num = ++last_output_num;
 

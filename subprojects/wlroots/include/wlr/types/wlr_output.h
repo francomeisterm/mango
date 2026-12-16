@@ -55,6 +55,9 @@ struct wlr_output_cursor {
 	struct {
 		struct wl_listener renderer_destroy;
 		struct wlr_color_transform *color_transform;
+		// HDR (PQ) outputs: the cursor encoded as SDR (gamma 2.2, sRGB), for a
+		// primary plane that converts SDR to PQ in its colour pipeline
+		struct wlr_color_transform *sdr_color_transform;
 	} WLR_PRIVATE;
 };
 
@@ -284,6 +287,11 @@ struct wlr_output {
 	struct wl_list cursors; // wlr_output_cursor.link
 	struct wlr_output_cursor *hardware_cursor;
 	struct wlr_swapchain *cursor_swapchain;
+	// SDR variant of the hardware cursor on HDR outputs (see
+	// wlr_output_cursor.sdr_color_transform); cursor_sdr_buffer is only set
+	// while impl->set_cursor runs
+	struct wlr_swapchain *cursor_sdr_swapchain;
+	struct wlr_buffer *cursor_sdr_buffer;
 	struct wlr_buffer *cursor_front_buffer;
 	int software_cursor_locks; // number of locks forcing software cursors
 

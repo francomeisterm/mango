@@ -258,6 +258,11 @@ struct wlr_drm_connector {
 	int cursor_hotspot_x, cursor_hotspot_y;
 	/* Buffer to be submitted to the kernel on the next page-flip */
 	struct wlr_drm_fb *cursor_pending_fb;
+	/* HDR outputs: the cursor encoded as SDR, used instead of the regular
+	 * (PQ) cursor while the primary plane converts SDR to PQ in its colour
+	 * pipeline, which the hardware cursor also goes through. The previous
+	 * one is kept so the buffer on screen is not re-rendered into. */
+	struct wlr_drm_fb *cursor_sdr_fb, *cursor_sdr_prev_fb;
 
 	struct wl_list link; // wlr_drm_backend.connectors
 

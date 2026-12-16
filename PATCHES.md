@@ -475,3 +475,21 @@ scanout are tracked in seen_hdr_gamma_factors, so they damage/log once instead
 of every frame. Opt-out: `WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT=1` (old behaviour).
 Headless HDR (gammastep 3500 -> 5000 while fullscreen): scan-out stays enabled,
 one log line per change; windowed white = 253/229/206 = 255 * factors^(1/2.2).
+
+## HDR: hardware cursor over SDR->PQ plane scanout (2026-12-16)
+
+5cbf549c refused the plane colour pipeline whenever the hardware cursor was
+visible: on amdgpu the cursor is blended in the primary plane's DPP, before its
+colour pipeline, so the regular cursor buffer (already PQ-encoded for the HDR
+output) would be converted twice. Games that show a cursor (Dota 2, menus in
+ZZZ/SP) therefore always composited. Now, on PQ outputs, the cursor is also
+rendered as SDR (gamma 2.2, sRGB primaries, `cursor_sdr_swapchain`) and handed
+to the DRM backend next to the PQ one (`wlr_output.cursor_sdr_buffer`, only set
+during `impl->set_cursor`). While the primary plane's SDR->PQ pipeline is
+active, the cursor plane scans out the SDR rendering and the pipeline converts
+it like the game; when composing, the PQ cursor is used as before. The previous
+SDR fb is kept so the one on screen isn't re-rendered into. If the kernel
+refuses the combination, the atomic test fails and it composites as before.
+Opt-out: `WLR_DRM_NO_SDR_CURSOR=1` (no SDR cursor, so the old refusal applies).
+Needs a check on real hardware: cursor colour/brightness while a game with a
+cursor scans out (screenshots can't show it, capture forces composition).

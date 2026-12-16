@@ -11,6 +11,7 @@
 #include <wlr/util/region.h>
 #include <wlr/util/transform.h>
 #include "render/color.h"
+#include "util/env.h"
 #include "types/wlr_buffer.h"
 #include "types/wlr_output.h"
 
@@ -207,7 +208,8 @@ static void output_cursor_to_hardware_buffer_coords(const struct wlr_output_curs
 		width, height);
 }
 
-static struct wlr_buffer *render_cursor_buffer(struct wlr_output_cursor *cursor) {
+static struct wlr_buffer *render_cursor_buffer_to(struct wlr_output_cursor *cursor,
+		struct wlr_swapchain **swapchain_ptr, struct wlr_color_transform *color_transform) {
 	struct wlr_output *output = cursor->output;
 
 	struct wlr_texture *texture = cursor->texture;
@@ -252,26 +254,26 @@ static struct wlr_buffer *render_cursor_buffer(struct wlr_output_cursor *cursor)
 		}
 	}
 
-	if (output->cursor_swapchain == NULL ||
-			output->cursor_swapchain->width != width ||
-			output->cursor_swapchain->height != height) {
+	if (*swapchain_ptr == NULL ||
+			(*swapchain_ptr)->width != width ||
+			(*swapchain_ptr)->height != height) {
 		struct wlr_drm_format format = {0};
 		if (!output_pick_cursor_format(output, &format)) {
 			wlr_log(WLR_DEBUG, "Failed to pick cursor format");
 			return NULL;
 		}
 
-		wlr_swapchain_destroy(output->cursor_swapchain);
-		output->cursor_swapchain = wlr_swapchain_create(allocator,
+		wlr_swapchain_destroy(*swapchain_ptr);
+		*swapchain_ptr = wlr_swapchain_create(allocator,
 			width, height, &format);
 		wlr_drm_format_finish(&format);
-		if (output->cursor_swapchain == NULL) {
+		if (*swapchain_ptr == NULL) {
 			wlr_log(WLR_ERROR, "Failed to create cursor swapchain");
 			return NULL;
 		}
 	}
 
-	struct wlr_buffer *buffer = wlr_swapchain_acquire(output->cursor_swapchain);
+	struct wlr_buffer *buffer = wlr_swapchain_acquire(*swapchain_ptr);
 	if (buffer == NULL) {
 		return NULL;
 	}
@@ -283,7 +285,7 @@ static struct wlr_buffer *render_cursor_buffer(struct wlr_output_cursor *cursor)
 	output_cursor_to_hardware_buffer_coords(cursor, buffer, &dst_box);
 
 	struct wlr_buffer_pass_options options = {
-		.color_transform = cursor->color_transform,
+		.color_transform = color_transform,
 	};
 	struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(renderer, buffer, &options);
 	if (pass == NULL) {
@@ -315,6 +317,11 @@ static struct wlr_buffer *render_cursor_buffer(struct wlr_output_cursor *cursor)
 	return buffer;
 }
 
+static struct wlr_buffer *render_cursor_buffer(struct wlr_output_cursor *cursor) {
+	return render_cursor_buffer_to(cursor, &cursor->output->cursor_swapchain,
+		cursor->color_transform);
+}
+
 static bool output_cursor_attempt_hardware(struct wlr_output_cursor *cursor) {
 	struct wlr_output *output = cursor->output;
 
@@ -344,7 +351,19 @@ static bool output_cursor_attempt_hardware(struct wlr_output_cursor *cursor) {
 		output_cursor_to_hardware_buffer_coords(cursor, buffer, &hotspot);
 	}
 
+	// On HDR outputs also hand the backend an SDR rendering of the cursor,
+	// for when the primary plane converts SDR to PQ itself (the hardware
+	// cursor then goes through the same conversion)
+	struct wlr_buffer *sdr_buffer = NULL;
+	if (buffer != NULL && cursor->sdr_color_transform != NULL) {
+		sdr_buffer = render_cursor_buffer_to(cursor, &output->cursor_sdr_swapchain,
+			cursor->sdr_color_transform);
+	}
+
+	output->cursor_sdr_buffer = sdr_buffer;
 	bool ok = output_set_hardware_cursor(output, buffer, hotspot.x, hotspot.y);
+	output->cursor_sdr_buffer = NULL;
+	wlr_buffer_unlock(sdr_buffer);
 	wlr_buffer_unlock(buffer);
 	if (ok) {
 		output->hardware_cursor = cursor;
@@ -556,6 +575,7 @@ void wlr_output_cursor_destroy(struct wlr_output_cursor *cursor) {
 	wlr_drm_syncobj_timeline_unref(cursor->wait_timeline);
 	wl_list_remove(&cursor->link);
 	wlr_color_transform_unref(cursor->color_transform);
+	wlr_color_transform_unref(cursor->sdr_color_transform);
 	free(cursor);
 }
 
@@ -563,8 +583,17 @@ bool output_cursor_refresh_color_transform(struct wlr_output_cursor *output_curs
 		const struct wlr_output_image_description *img_desc) {
 	wlr_color_transform_unref(output_cursor->color_transform);
 	output_cursor->color_transform = NULL;
+	wlr_color_transform_unref(output_cursor->sdr_color_transform);
+	output_cursor->sdr_color_transform = NULL;
 	if (img_desc == NULL) {
 		return true;
+	}
+
+	if (img_desc->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ &&
+			!env_parse_bool("WLR_DRM_NO_SDR_CURSOR")) {
+		// Same encoding the plane colour pipeline decodes by default
+		output_cursor->sdr_color_transform = wlr_color_transform_init_linear_to_inverse_eotf(
+			WLR_COLOR_TRANSFER_FUNCTION_GAMMA22);
 	}
 
 	struct wlr_color_primaries primaries_srgb;

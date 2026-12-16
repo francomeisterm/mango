@@ -791,6 +791,8 @@ static void drm_connector_apply_commit(const struct wlr_drm_connector_state *sta
 		drm_plane_finish_surface(crtc->primary);
 		drm_plane_finish_surface(crtc->cursor);
 		drm_fb_clear(&conn->cursor_pending_fb);
+		drm_fb_clear(&conn->cursor_sdr_fb);
+		drm_fb_clear(&conn->cursor_sdr_prev_fb);
 
 		conn->cursor_enabled = false;
 		conn->crtc = NULL;
@@ -1391,6 +1393,18 @@ static bool drm_connector_set_cursor(struct wlr_output *output,
 		wlr_buffer_unlock(local_buf);
 		if (!ok) {
 			return false;
+		}
+
+		// SDR variant for the plane colour pipeline (see cursor_sdr_fb); a
+		// multi-GPU copy can't do plane colour conversion anyway
+		drm_fb_move(&conn->cursor_sdr_prev_fb, &conn->cursor_sdr_fb);
+		if (output->cursor_sdr_buffer != NULL && !drm->mgpu_renderer.wlr_rend &&
+				output->cursor_sdr_buffer->width == buffer->width &&
+				output->cursor_sdr_buffer->height == buffer->height) {
+			if (!drm_fb_import(&conn->cursor_sdr_fb, drm, output->cursor_sdr_buffer,
+					&plane->formats)) {
+				wlr_drm_conn_log(conn, WLR_DEBUG, "Failed to import SDR cursor buffer");
+			}
 		}
 
 		conn->cursor_enabled = true;

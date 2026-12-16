@@ -385,8 +385,10 @@ static bool prepare_primary_color(struct wlr_drm_connector_state *state) {
 			return false;
 		}
 		// The hardware cursor is blended through the primary plane's pipeline
-		// on amdgpu and would get converted twice. Let it be composited.
-		if (conn->crtc->cursor != NULL && drm_connector_is_cursor_visible(conn)) {
+		// on amdgpu, so the regular (PQ) cursor would get converted twice. Use
+		// its SDR rendering then, or let it be composited if there is none.
+		if (conn->crtc->cursor != NULL && drm_connector_is_cursor_visible(conn) &&
+				conn->cursor_sdr_fb == NULL) {
 			return false;
 		}
 		if (ctm_blob == 0 || memcmp(color.matrix, plane->color_current.matrix,
@@ -748,17 +750,24 @@ static bool set_cursor_plane_props(drmModeAtomicReq *req,
 
 	bool ok = true;
 
+	// While the primary plane converts SDR to PQ, the cursor goes through
+	// that conversion too: give it the SDR rendering
+	struct wlr_drm_fb *cursor_fb = state->cursor_fb;
+	if (state->primary_color_active && conn->cursor_sdr_fb != NULL) {
+		cursor_fb = conn->cursor_sdr_fb;
+	}
+
 	struct wlr_fbox cursor_src = {
-		.width = state->cursor_fb->wlr_buf->width,
-		.height = state->cursor_fb->wlr_buf->height,
+		.width = cursor_fb->wlr_buf->width,
+		.height = cursor_fb->wlr_buf->height,
 	};
 	struct wlr_box cursor_dst = {
 		.x = conn->cursor_x,
 		.y = conn->cursor_y,
-		.width = state->cursor_fb->wlr_buf->width,
-		.height = state->cursor_fb->wlr_buf->height,
+		.width = cursor_fb->wlr_buf->width,
+		.height = cursor_fb->wlr_buf->height,
 	};
-	ok = ok && set_plane_props(req, conn->backend, plane, state->cursor_fb,
+	ok = ok && set_plane_props(req, conn->backend, plane, cursor_fb,
 		crtc->id, &cursor_dst, &cursor_src);
 	if (conn->backend->has_cursor_plane_hotspot) {
 		ok = ok && atomic_add(req, plane->id,

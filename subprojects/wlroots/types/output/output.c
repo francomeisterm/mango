@@ -271,6 +271,8 @@ static void output_apply_state(struct wlr_output *output,
 		output->swapchain = NULL;
 		wlr_swapchain_destroy(output->cursor_swapchain);
 		output->cursor_swapchain = NULL;
+		wlr_swapchain_destroy(output->cursor_sdr_swapchain);
+		output->cursor_sdr_swapchain = NULL;
 	}
 
 	if (state->committed & WLR_OUTPUT_STATE_LAYERS) {

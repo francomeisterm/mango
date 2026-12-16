@@ -585,6 +585,8 @@ struct render_data {
 	// without them (fullscreen, see WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT)
 	const float *night_light;
 	bool night_light_bypass;
+	// Accessibility colour filter (wlr_color_get_filter), or NULL
+	const float *color_filter;
 
 	struct wlr_render_pass *render_pass;
 	pixman_region32_t damage;
@@ -3258,7 +3260,8 @@ static bool color_management_is_scanout_allowed(const struct wlr_output_image_de
 static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
 		const struct wlr_output *output,
 		const struct wlr_output_image_description *img_desc,
-		const float *night_light, struct wlr_output_buffer_color *out) {
+		const float *night_light, const float *color_filter,
+		struct wlr_output_buffer_color *out) {
 	if (img_desc == NULL ||
 			img_desc->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
 		return false;
@@ -3301,26 +3304,37 @@ static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
 		.eotf = tf,
 		.multiplier = multiplier,
 	};
-	if (night_light == NULL) {
+	if (night_light == NULL && color_filter == NULL) {
 		wlr_color_primaries_transform_absolute_colorimetric(&src, &dst, out->matrix);
 		return true;
 	}
 
-	// Night light: the same chain as composition, the texture pass to sRGB
-	// then the output pass (native->dst * diag(factors) * sRGB->native,
-	// see scene_output_configure_color_transform)
+	// Night light / colour filter: the same chain as composition, the
+	// texture pass to sRGB then the output pass (native->dst *
+	// diag(factors) * sRGB->native, times the filter in linear sRGB; see
+	// scene_output_combine_color_transforms)
 	struct wlr_color_primaries srgb;
 	wlr_color_primaries_from_named(&srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
-	const struct wlr_color_primaries *native =
-		output->default_primaries != NULL ? output->default_primaries : &srgb;
-	float src_to_srgb[9], to_native[9], from_native[9], scaled[9], output_pass[9];
+	float src_to_srgb[9], output_pass[9];
 	wlr_color_primaries_transform_absolute_colorimetric(&src, &srgb, src_to_srgb);
-	wlr_color_primaries_transform_absolute_colorimetric(&srgb, native, to_native);
-	wlr_color_primaries_transform_absolute_colorimetric(native, &dst, from_native);
-	for (int i = 0; i < 9; i++) {
-		scaled[i] = to_native[i] * night_light[i / 3];
+	if (night_light != NULL) {
+		const struct wlr_color_primaries *native =
+			output->default_primaries != NULL ? output->default_primaries : &srgb;
+		float to_native[9], from_native[9], scaled[9];
+		wlr_color_primaries_transform_absolute_colorimetric(&srgb, native, to_native);
+		wlr_color_primaries_transform_absolute_colorimetric(native, &dst, from_native);
+		for (int i = 0; i < 9; i++) {
+			scaled[i] = to_native[i] * night_light[i / 3];
+		}
+		wlr_matrix_multiply(output_pass, from_native, scaled);
+	} else {
+		wlr_color_primaries_transform_absolute_colorimetric(&srgb, &dst, output_pass);
 	}
-	wlr_matrix_multiply(output_pass, from_native, scaled);
+	if (color_filter != NULL) {
+		float filtered[9];
+		wlr_matrix_multiply(filtered, output_pass, color_filter);
+		memcpy(output_pass, filtered, sizeof(output_pass));
+	}
 	wlr_matrix_multiply(out->matrix, output_pass, src_to_srgb);
 	return true;
 }
@@ -3413,12 +3427,14 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 		night_light = NULL;
 	}
 	// A buffer the output takes as is can't carry night light: it scans
-	// out without it only where the bypass allows (fullscreen)
+	// out without it only where the bypass allows (fullscreen). Nor can it
+	// carry the colour filter, which never gets bypassed.
 	bool as_is = color_management_is_scanout_allowed(img_desc, buffer) &&
-		(night_light == NULL || data->night_light_bypass);
+		(night_light == NULL || data->night_light_bypass) &&
+		data->color_filter == NULL;
 	if (!as_is && (scene_output->scene->no_plane_color ||
 			!scene_buffer_get_sdr_to_pq(buffer, scene_output->output, img_desc,
-				night_light, &buffer_color))) {
+				night_light, data->color_filter, &buffer_color))) {
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -3611,7 +3627,7 @@ static bool scene_output_hdr_gamma_factors(struct wlr_scene_output *scene_output
 static bool scene_output_combine_color_transforms(
 		struct wlr_scene_output *scene_output, struct wlr_color_transform *supplied,
 		const struct wlr_output_image_description *img_desc, bool render_gamma_lut,
-		const float hdr_gamma_factors[static 3]) {
+		const float hdr_gamma_factors[static 3], const float *color_filter) {
 	bool result = false;
 	struct wlr_color_transform *color_matrix = NULL;
 	struct wlr_color_transform *inv_eotf = NULL;
@@ -3642,6 +3658,11 @@ static bool scene_output_combine_color_transforms(
 		} else {
 			wlr_color_primaries_transform_absolute_colorimetric(&primaries_srgb, &primaries, matrix);
 		}
+		if (color_filter != NULL) {
+			float filtered[9];
+			wlr_matrix_multiply(filtered, matrix, color_filter);
+			memcpy(matrix, filtered, sizeof(matrix));
+		}
 
 		struct wlr_color_luminances srgb_lum, dst_lum;
 		wlr_color_transfer_function_get_default_luminance(
@@ -3663,6 +3684,13 @@ static bool scene_output_combine_color_transforms(
 		inv_eotf = wlr_color_transform_init_linear_to_inverse_eotf(
 			WLR_COLOR_TRANSFER_FUNCTION_GAMMA22);
 		if (inv_eotf == NULL) {
+			goto cleanup_transforms;
+		}
+	}
+	if (img_desc == NULL && color_filter != NULL) {
+		// SDR output: composition is linear sRGB before the inverse EOTF
+		color_matrix = wlr_color_transform_init_matrix(color_filter);
+		if (color_matrix == NULL) {
 			goto cleanup_transforms;
 		}
 	}
@@ -3694,6 +3722,11 @@ static bool scene_output_combine_color_transforms(
 	scene_output->prev_pq_reference_luminance = wlr_color_get_pq_reference_luminance();
 	memcpy(scene_output->prev_hdr_gamma_factors, hdr_gamma_factors,
 		sizeof(scene_output->prev_hdr_gamma_factors));
+	scene_output->prev_color_filter_active = color_filter != NULL;
+	if (color_filter != NULL) {
+		memcpy(scene_output->prev_color_filter, color_filter,
+			sizeof(scene_output->prev_color_filter));
+	}
 
 	result = true;
 
@@ -3747,6 +3780,7 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 		pending_desc->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ &&
 		output->renderer->features.output_color_transform;
 	float hdr_gamma_factors[3] = {1.0f, 1.0f, 1.0f};
+	const float *color_filter = wlr_color_get_filter();
 	if (hdr_out) {
 		render_gamma_lut = scene_output_hdr_gamma_factors(scene_output, hdr_gamma_factors);
 		if (memcmp(hdr_gamma_factors, scene_output->seen_hdr_gamma_factors,
@@ -3881,6 +3915,7 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// On HDR outputs night light goes into the plane pipeline's matrix
 	// (SDR buffers), so only a non-HDR output's gamma blocks scanout here
 	bool night_light_blocks = render_gamma_lut && !hdr_out;
+	render_data.color_filter = color_filter;
 	if (render_gamma_lut && hdr_out) {
 		render_data.night_light = hdr_gamma_factors;
 		render_data.night_light_bypass = scene_output->scene->night_light_scanout &&
@@ -3961,11 +3996,14 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 			|| scene_output->prev_pq_reference_luminance != wlr_color_get_pq_reference_luminance()
 			|| memcmp(hdr_gamma_factors, scene_output->prev_hdr_gamma_factors,
 				sizeof(hdr_gamma_factors)) != 0
+			|| scene_output->prev_color_filter_active != (color_filter != NULL)
+			|| (color_filter != NULL && memcmp(color_filter,
+				scene_output->prev_color_filter, sizeof(float[9])) != 0)
 			|| (state->committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION)) {
 		const struct wlr_output_image_description *output_description =
 			output_pending_image_description(output, state);
 		if (!scene_output_combine_color_transforms(scene_output, options->color_transform,
-				output_description, render_gamma_lut, hdr_gamma_factors)) {
+				output_description, render_gamma_lut, hdr_gamma_factors, color_filter)) {
 			wlr_buffer_unlock(buffer);
 			return false;
 		}

@@ -510,3 +510,25 @@ light: as before, it scans out without it only when fullscreen
 (`WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT=1` blocks that), otherwise it composites.
 Opt-out of the pipeline part: `WLR_SCENE_NO_NIGHT_LIGHT_PLANE=1` (back to the
 acc238c4 behaviour).
+
+## Accessibility colour filters (2026-12-17)
+
+KWin-style colour filters: `color_filter=<none|grayscale|protanopia|deuteranopia|tritanopia>`
+(global option, same reload rule as `sdr_gamut`) and `mmsg dispatch color_filter,<name>`
+(naming the active filter again turns it off, so one bind toggles). IPC
+`get all-monitors`-level `"color_filter"` string next to `sdr_gamut`.
+
+A row-major 3x3 matrix in linear sRGB (`wlr_color_set_filter`), applied in the
+output pass's matrix when composing (HDR: right after the night-light chain,
+before the luminance scale; SDR outputs: a matrix stage before the gamma 2.2
+inverse EOTF) and, on PQ outputs, folded into the plane colour pipeline matrix,
+so SDR games keep direct scanout with a filter on. Buffers that scan out as is
+(native PQ, SDR outputs) composite while a filter is on. Grayscale = BT.709
+luminance; colour-blindness = daltonisation (Fidaner, LMS), x + E(x - sim(x)) in
+one matrix, rows sum to 1. Not included: invert (needs an offset the composite
+matrix can't take). The PQ hardware cursor is not filtered while composing (it's
+on its own plane), but the SDR one is during scanout.
+
+Headless check (kitty #c03020 at 192/48/32): HDR grayscale 104/104/104,
+deuteranopia 196/108/152, tritanopia 188/0/255, toggle back 192/48/32; SDR
+output the same within 2-4; HDR fullscreen keeps scanout, SDR composites.

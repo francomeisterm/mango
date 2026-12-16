@@ -441,6 +441,20 @@ float wlr_color_get_sdr_gamut_wideness(void) {
 	return sdr_gamut_wideness;
 }
 
+static float color_filter[9];
+static bool color_filter_active = false;
+
+void wlr_color_set_filter(const float matrix[9]) {
+	color_filter_active = matrix != NULL;
+	if (matrix != NULL) {
+		memcpy(color_filter, matrix, sizeof(color_filter));
+	}
+}
+
+const float *wlr_color_get_filter(void) {
+	return color_filter_active ? color_filter : NULL;
+}
+
 void wlr_color_transfer_function_get_default_luminance(enum wlr_color_transfer_function tf,
 		struct wlr_color_luminances *lum) {
 	switch (tf) {

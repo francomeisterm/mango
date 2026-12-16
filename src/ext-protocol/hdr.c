@@ -342,13 +342,88 @@ float hdr_get_sdr_gamut(void) { return wlr_color_get_sdr_gamut_wideness(); }
  * flicker on each reload (Super+F12, saving any config file, ...). */
 void hdr_apply_config(bool startup) {
 	static float applied_nits, applied_gamut;
+	static int32_t applied_filter;
 
 	if (startup || config.sdr_nits != applied_nits)
 		hdr_apply_sdr_nits(config.sdr_nits);
 	if (startup || config.sdr_gamut != applied_gamut)
 		hdr_apply_sdr_gamut(config.sdr_gamut);
+	if (startup || config.color_filter != applied_filter)
+		hdr_apply_color_filter(config.color_filter);
 	applied_nits = config.sdr_nits;
 	applied_gamut = config.sdr_gamut;
+	applied_filter = config.color_filter;
+}
+
+/* Row-major 3x3 matrices in linear sRGB. Grayscale is BT.709 luminance; the
+ * colour-blindness ones are daltonisation (Fidaner et al., the method KWin's
+ * colour blindness correction uses): x + E * (x - simulate(x)), folded into
+ * one matrix. Rows sum to 1, so white and greys are unchanged. */
+static const struct {
+	const char *name;
+	float matrix[9];
+} color_filters[] = {
+	[COLOR_FILTER_NONE] = {"none", {0}},
+	[COLOR_FILTER_GRAYSCALE] = {"grayscale",
+								{0.2126f, 0.7152f, 0.0722f, 0.2126f, 0.7152f,
+								 0.0722f, 0.2126f, 0.7152f, 0.0722f}},
+	[COLOR_FILTER_PROTANOPIA] = {"protanopia",
+								 {1.0f, 0.0f, 0.0f, 0.508949f, 0.491054f,
+								  0.000001f, 0.617327f, -0.617323f, 1.000001f}},
+	[COLOR_FILTER_DEUTERANOPIA] = {"deuteranopia",
+								   {1.0f, 0.0f, 0.0f, 0.202325f, 0.797674f,
+									0.0f, 0.517411f, -0.517413f, 1.0f}},
+	[COLOR_FILTER_TRITANOPIA] = {"tritanopia",
+								 {1.0f, 0.0f, 0.0f, -0.138536f, 1.138538f,
+								  0.0f, 3.365585f, -3.365629f, 0.999995f}},
+};
+
+#define COLOR_FILTER_COUNT (sizeof(color_filters) / sizeof(color_filters[0]))
+
+static int32_t current_color_filter = COLOR_FILTER_NONE;
+
+int32_t color_filter_from_name(const char *name) {
+	if (name == NULL || name[0] == '\0' || strcmp(name, "off") == 0)
+		return COLOR_FILTER_NONE;
+	if (strcmp(name, "greyscale") == 0)
+		return COLOR_FILTER_GRAYSCALE;
+	for (size_t i = 0; i < COLOR_FILTER_COUNT; i++) {
+		if (strcmp(name, color_filters[i].name) == 0)
+			return (int32_t)i;
+	}
+	return -1;
+}
+
+const char *color_filter_name(int32_t filter) {
+	if (filter < 0 || (size_t)filter >= COLOR_FILTER_COUNT)
+		return "none";
+	return color_filters[filter].name;
+}
+
+void hdr_apply_color_filter(int32_t filter) {
+	if (filter < 0 || (size_t)filter >= COLOR_FILTER_COUNT)
+		filter = COLOR_FILTER_NONE;
+	if (filter == current_color_filter)
+		return;
+	current_color_filter = filter;
+	wlr_color_set_filter(filter == COLOR_FILTER_NONE
+							 ? NULL
+							 : color_filters[filter].matrix);
+	hdr_damage_all_outputs();
+}
+
+int32_t hdr_get_color_filter(void) { return current_color_filter; }
+
+/* color_filter,<none|grayscale|protanopia|deuteranopia|tritanopia>: naming
+ * the active filter again turns it off, so one keybind toggles it. */
+int32_t set_color_filter(const Arg *arg) {
+	if (arg->i < 0) {
+		wlr_log(WLR_ERROR, "color_filter: unknown filter");
+		return 0;
+	}
+	hdr_apply_color_filter(arg->i == current_color_filter ? COLOR_FILTER_NONE
+														  : arg->i);
+	return 0;
 }
 
 /* sdr_gamut,<0-1> */

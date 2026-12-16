@@ -361,6 +361,13 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->sdr_nits = atof(value);
 	} else if (strcmp(key, "sdr_gamut") == 0) {
 		config->sdr_gamut = atof(value);
+	} else if (strcmp(key, "color_filter") == 0) {
+		int32_t filter = color_filter_from_name(value);
+		if (filter < 0) {
+			wlr_log(WLR_ERROR, "color_filter: unknown filter '%s'", value);
+			filter = COLOR_FILTER_NONE;
+		}
+		config->color_filter = filter;
 	} else if (strcmp(key, "single_scratchpad") == 0) {
 		config->single_scratchpad = atoi(value);
 	} else if (strcmp(key, "xwayland_persistence") == 0) {
@@ -2773,6 +2780,7 @@ void set_value_default() {
 	config.shadowscolor[3] = 1.0f;
 	config.sdr_nits = 203.0f;
 	config.sdr_gamut = 1.0f;
+	config.color_filter = COLOR_FILTER_NONE;
 	config.focused_opacity = 1.0f;
 	config.unfocused_opacity = 1.0f;
 

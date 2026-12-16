@@ -33,6 +33,22 @@ int32_t set_sdr_nits(const Arg *arg);
 void hdr_apply_sdr_gamut(float wideness);
 float hdr_get_sdr_gamut(void);
 int32_t set_sdr_gamut(const Arg *arg);
+
+/* Accessibility colour filters (KWin-style), applied by the compositor in
+ * linear light; on HDR outputs SDR games keep direct scanout through the
+ * plane colour pipeline. */
+enum hdr_color_filter {
+	COLOR_FILTER_NONE = 0,
+	COLOR_FILTER_GRAYSCALE,
+	COLOR_FILTER_PROTANOPIA,
+	COLOR_FILTER_DEUTERANOPIA,
+	COLOR_FILTER_TRITANOPIA,
+};
+int32_t color_filter_from_name(const char *name);
+const char *color_filter_name(int32_t filter);
+void hdr_apply_color_filter(int32_t filter);
+int32_t hdr_get_color_filter(void);
+int32_t set_color_filter(const Arg *arg);
 void hdr_apply_config(bool startup);
 /* Luminance HDR clients are asked to target on this output: the monitor
  * rule's hdr_max_lum / hdr_max_avg_lum / hdr_min_lum, else the EDID's. */

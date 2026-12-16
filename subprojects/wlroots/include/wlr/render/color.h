@@ -301,4 +301,14 @@ float wlr_color_get_pq_reference_luminance(void);
 void wlr_color_set_sdr_gamut_wideness(float wideness);
 float wlr_color_get_sdr_gamut_wideness(void);
 
+/**
+ * Accessibility colour filter (grayscale, colour-blindness correction, ...):
+ * a row-major 3x3 matrix applied to composited content in linear sRGB, and
+ * to SDR content scanned out through a plane colour pipeline. NULL turns it
+ * off. Outputs must be damaged by the caller.
+ */
+void wlr_color_set_filter(const float matrix[9]);
+/** The active colour filter, or NULL. */
+const float *wlr_color_get_filter(void);
+
 #endif

@@ -378,6 +378,8 @@ struct wlr_scene_output {
 	float prev_color_filter[9];
 	bool prev_color_filter_active;
 		bool kms_gamma_applied;
+		// A gamma LUT set while on PQ, to apply to KMS back on SDR
+		bool hdr_gamma_deferred;
 		// Magnifier: render the layout box at (zoom_x, zoom_y) of size
 		// output / zoom over the whole output. 1 = off.
 		float zoom;

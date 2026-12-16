@@ -3795,6 +3795,17 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 			// Re-apply it to KMS if the output goes back to SDR.
 			scene_output->gamma_lut_changed = true;
 		}
+		// The LUT is read as factors above and never goes to KMS on PQ, so
+		// don't leave gamma_lut_changed set: it keeps needs_frame true and
+		// the output re-commits on every frame event (thousands per second
+		// with tearing page flips). Re-apply it to KMS back on SDR.
+		if (scene_output->gamma_lut_changed) {
+			scene_output->gamma_lut_changed = false;
+			scene_output->hdr_gamma_deferred = true;
+		}
+	} else if (scene_output->hdr_gamma_deferred) {
+		scene_output->hdr_gamma_deferred = false;
+		scene_output->gamma_lut_changed = true;
 	}
 	if (scene_cbs.overview_workspaces_enabled()) {
 		scene_output_damage_whole(scene_output);

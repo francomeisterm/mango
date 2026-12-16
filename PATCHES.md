@@ -532,3 +532,17 @@ on its own plane), but the SDR one is during scanout.
 Headless check (kitty #c03020 at 192/48/32): HDR grayscale 104/104/104,
 deuteranopia 196/108/152, tritanopia 188/0/255, toggle back 192/48/32; SDR
 output the same within 2-4; HDR fullscreen keeps scanout, SDR composites.
+
+## HDR night light: stop the commit loop (2026-12-17)
+
+On PQ outputs the gamma LUT is only read as night-light factors (69ebde1b) and
+never goes to KMS, so nothing cleared `gamma_lut_changed` after gammastep set
+it: `wlr_scene_output_needs_frame` stayed true and mango committed on every
+frame event, idle or not. ~280/s at vblank pace on the desktop, and with
+tearing (async flips complete at once) 4500-6500 commits/s while a game
+scanned out at ~146 fps (uprobes, ZZZ 12-17: needs_frame returned 1 on every
+call, game surface commits 146/s, page flips 4684/s). That was the
+"tearing commit loop" (~16-20% of a core). Now the flag is consumed on PQ and
+remembered (`hdr_gamma_deferred`) to re-apply the LUT to KMS when the output
+goes back to SDR. Headless HDR + gammastep: idle commits 62/s -> 3/s, night
+light still follows changes (white 254/210/165 at 4000 K, 254/164/73 at 2500 K).

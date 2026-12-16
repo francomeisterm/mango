@@ -49,6 +49,7 @@ int32_t switcher(const Arg *arg);
 int32_t toggle_hdr(const Arg *arg);
 int32_t set_sdr_nits(const Arg *arg);
 int32_t set_sdr_gamut(const Arg *arg);
+int32_t set_color_filter(const Arg *arg);
 int32_t toggle_jump(const Arg *arg);
 int32_t set_proportion(const Arg *arg);
 int32_t magnifier_zoom(const Arg *arg);

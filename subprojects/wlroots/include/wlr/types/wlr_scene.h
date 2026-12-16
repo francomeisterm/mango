@@ -375,6 +375,8 @@ struct wlr_scene_output {
 		// Last factors seen by build_state, also while scanning out (when the
 		// combined transform, and prev_hdr_gamma_factors, are not updated)
 		float seen_hdr_gamma_factors[3];
+	float prev_color_filter[9];
+	bool prev_color_filter_active;
 		bool kms_gamma_applied;
 		// Magnifier: render the layout box at (zoom_x, zoom_y) of size
 		// output / zoom over the whole output. 1 = off.

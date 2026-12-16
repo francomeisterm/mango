@@ -668,6 +668,8 @@ cJSON *build_monitor_json(Monitor *m) {
 	cJSON_AddBoolToObject(resp, "hdr_supported", output_supports_hdr(m, NULL));
 	cJSON_AddNumberToObject(resp, "sdr_nits", hdr_get_sdr_nits());
 	cJSON_AddNumberToObject(resp, "sdr_gamut", hdr_get_sdr_gamut());
+	cJSON_AddStringToObject(resp, "color_filter",
+							color_filter_name(hdr_get_color_filter()));
 	cJSON_AddBoolToObject(resp, "is_vrr", m->is_vrr_enabling);
 	render_timing_json(m, resp);
 	cJSON_AddNumberToObject(resp, "x", m->m.x);

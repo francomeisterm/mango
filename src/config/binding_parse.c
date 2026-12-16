@@ -1,6 +1,7 @@
 #include "mango/config/internal.h"
 #include "mango/config/parse.h"
 #include "mango/config/preset.h"
+#include "mango/ext-protocol/hdr.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -567,6 +568,10 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		/* sdr_gamut,<0-1> */
 		func = set_sdr_gamut;
 		(*arg).f = atof(arg_value);
+	} else if (strcmp(func_name, "color_filter") == 0) {
+		/* color_filter,<none|grayscale|protanopia|deuteranopia|tritanopia> */
+		func = set_color_filter;
+		(*arg).i = color_filter_from_name(arg_value);
 	} else if (strcmp(func_name, "togglehdr") == 0) {
 		/* togglehdr[,on|off|toggle][,<monitor name>|all] */
 		func = toggle_hdr;

@@ -552,6 +552,8 @@ typedef struct {
 	/* SDR white level on HDR (PQ) outputs, in nits */
 	float sdr_nits;
 	float sdr_gamut;
+	/* Accessibility colour filter, enum hdr_color_filter */
+	int32_t color_filter;
 	int32_t dim_enable;
 	float dim_focused_color[4];
 	float dim_unfocused_color[4];

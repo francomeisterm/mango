@@ -1193,9 +1193,11 @@ static bool client_wayland_scale_data(Client *c, const struct wlr_box *view,
 	if (geometry.width <= 0 || geometry.height <= 0)
 		return false;
 
-	int32_t surface_x = 0;
-	int32_t surface_y = 0;
-	wlr_scene_node_coords(&c->scene_surface->node, &surface_x, &surface_y);
+	double surface_lx = 0;
+	double surface_ly = 0;
+	wlr_scene_node_coords(&c->scene_surface->node, &surface_lx, &surface_ly);
+	int32_t surface_x = (int32_t)lround(surface_lx);
+	int32_t surface_y = (int32_t)lround(surface_ly);
 	float output_scale =
 		c->mon && c->mon->wlr_output && c->mon->wlr_output->scale > 0.f
 			? c->mon->wlr_output->scale

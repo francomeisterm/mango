@@ -1,6 +1,6 @@
 # Local patches: `hdr-effects` branch
 
-This branch is mango `wl-only` (0.19.15, `1952f686`; rebased 2026-12-13) plus:
+This branch is mango `wl-only` (0.19.16, `acc40ea6`; rebased 2026-12-16) plus:
 
 - HDR on the Vulkan renderer **together with** blur, rounded corners and shadows,
   by vendoring Scroll's wlroots, which has these effects built in. scenefx is
@@ -332,6 +332,16 @@ git rebase origin/wl-only        # on branch hdr-effects
   stack_next/prev) and `c3e63d77` (empty exec) add no signal listeners, scene
   rects or `wlr_scene_node_coords` calls. `mango -p` passes on the live
   config; headless Vulkan and GLES2 start and answer `mmsg get version`.
+  0.19.16 (2026-12-16, upstream `acc40ea6`): `meson.build` version line plus
+  `src/animation/client.c`. `06e57195` ("smoother animation scale") removed
+  `buffer_set_effect`/`scene_buffer_apply_effect` and the `factor` argument of
+  `client_set_clip`, and scales Wayland clients with a scene-tree filter
+  (`client_update_wayland_clip`). Our corner radius and blur used to be applied
+  from `buffer_set_effect`, so `client_apply_surface_effects(c)` is now called
+  directly at both ends of `client_set_clip` (early no-animation path and the
+  end). `client_uncrop_surface_clip` now feeds `client_update_wayland_clip`
+  instead of `client_set_surface_clip`. The new `wlr_scene_node_coords` call in
+  `client_wayland_scale_data` reads doubles.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

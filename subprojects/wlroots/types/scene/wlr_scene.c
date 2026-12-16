@@ -412,6 +412,7 @@ struct wlr_scene *wlr_scene_create(void) {
 	scene->direct_scanout = !env_parse_bool("WLR_SCENE_DISABLE_DIRECT_SCANOUT");
 	scene->no_plane_color = env_parse_bool("WLR_SCENE_NO_PLANE_COLOR");
 	scene->night_light_scanout = !env_parse_bool("WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT");
+	scene->night_light_plane = !env_parse_bool("WLR_SCENE_NO_NIGHT_LIGHT_PLANE");
 	scene->calculate_visibility = !env_parse_bool("WLR_SCENE_DISABLE_VISIBILITY");
 	scene->highlight_transparent_region = env_parse_bool("WLR_SCENE_HIGHLIGHT_TRANSPARENT_REGION");
 
@@ -578,6 +579,12 @@ struct render_data {
 	int trans_width, trans_height;
 
 	struct wlr_scene_output *output;
+
+	// HDR night light factors while active (NULL otherwise), and whether a
+	// buffer that can't take them in the plane pipeline may scan out
+	// without them (fullscreen, see WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT)
+	const float *night_light;
+	bool night_light_bypass;
 
 	struct wlr_render_pass *render_pass;
 	pixman_region32_t damage;
@@ -3251,7 +3258,7 @@ static bool color_management_is_scanout_allowed(const struct wlr_output_image_de
 static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
 		const struct wlr_output *output,
 		const struct wlr_output_image_description *img_desc,
-		struct wlr_output_buffer_color *out) {
+		const float *night_light, struct wlr_output_buffer_color *out) {
 	if (img_desc == NULL ||
 			img_desc->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
 		return false;
@@ -3294,7 +3301,27 @@ static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
 		.eotf = tf,
 		.multiplier = multiplier,
 	};
-	wlr_color_primaries_transform_absolute_colorimetric(&src, &dst, out->matrix);
+	if (night_light == NULL) {
+		wlr_color_primaries_transform_absolute_colorimetric(&src, &dst, out->matrix);
+		return true;
+	}
+
+	// Night light: the same chain as composition, the texture pass to sRGB
+	// then the output pass (native->dst * diag(factors) * sRGB->native,
+	// see scene_output_configure_color_transform)
+	struct wlr_color_primaries srgb;
+	wlr_color_primaries_from_named(&srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+	const struct wlr_color_primaries *native =
+		output->default_primaries != NULL ? output->default_primaries : &srgb;
+	float src_to_srgb[9], to_native[9], from_native[9], scaled[9], output_pass[9];
+	wlr_color_primaries_transform_absolute_colorimetric(&src, &srgb, src_to_srgb);
+	wlr_color_primaries_transform_absolute_colorimetric(&srgb, native, to_native);
+	wlr_color_primaries_transform_absolute_colorimetric(native, &dst, from_native);
+	for (int i = 0; i < 9; i++) {
+		scaled[i] = to_native[i] * night_light[i / 3];
+	}
+	wlr_matrix_multiply(output_pass, from_native, scaled);
+	wlr_matrix_multiply(out->matrix, output_pass, src_to_srgb);
 	return true;
 }
 
@@ -3378,9 +3405,20 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
 	const struct wlr_output_image_description *img_desc = output_pending_image_description(scene_output->output, state);
 	struct wlr_output_buffer_color buffer_color = {0};
-	if (!color_management_is_scanout_allowed(img_desc, buffer) &&
-			(scene_output->scene->no_plane_color ||
-			!scene_buffer_get_sdr_to_pq(buffer, scene_output->output, img_desc, &buffer_color))) {
+	const float *night_light = data->night_light;
+	if (night_light != NULL && !scene_output->scene->night_light_plane) {
+		if (!data->night_light_bypass) {
+			return SCANOUT_INELIGIBLE;
+		}
+		night_light = NULL;
+	}
+	// A buffer the output takes as is can't carry night light: it scans
+	// out without it only where the bypass allows (fullscreen)
+	bool as_is = color_management_is_scanout_allowed(img_desc, buffer) &&
+		(night_light == NULL || data->night_light_bypass);
+	if (!as_is && (scene_output->scene->no_plane_color ||
+			!scene_buffer_get_sdr_to_pq(buffer, scene_output->output, img_desc,
+				night_light, &buffer_color))) {
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -3836,14 +3874,17 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// - There is only one entry in the render list
 	// - There are no color transforms that need to be applied
 	// - Damage highlight debugging is not enabled
-	// - On HDR outputs, night light (folded into the composite matrix) only
-	//   blocks it when the entry is not fullscreen: a fullscreen game scans
-	//   out without night light, and gets it back whenever it composites
+	// - On HDR outputs, night light is folded into the plane pipeline's
+	//   matrix like into the composite one; a buffer that scans out as is
+	//   (PQ) can't carry it, so only a fullscreen one does, without it
 	enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
-	bool night_light_blocks = render_gamma_lut;
-	if (render_gamma_lut && hdr_out && scene_output->scene->night_light_scanout &&
-			list_len == 1 && scene_entry_covers_output(&list_data[0], scene_output)) {
-		night_light_blocks = false;
+	// On HDR outputs night light goes into the plane pipeline's matrix
+	// (SDR buffers), so only a non-HDR output's gamma blocks scanout here
+	bool night_light_blocks = render_gamma_lut && !hdr_out;
+	if (render_gamma_lut && hdr_out) {
+		render_data.night_light = hdr_gamma_factors;
+		render_data.night_light_bypass = scene_output->scene->night_light_scanout &&
+			list_len == 1 && scene_entry_covers_output(&list_data[0], scene_output);
 	}
 	if (options->color_transform == NULL && !night_light_blocks && !zoomed && list_len == 1
 			&& debug_damage != WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {

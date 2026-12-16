@@ -185,6 +185,7 @@ struct wlr_scene {
 		bool no_plane_color;
 		// HDR night light: let a single fullscreen buffer scan out without it
 		bool night_light_scanout;
+		bool night_light_plane;
 		bool calculate_visibility;
 		bool highlight_transparent_region;
 	} WLR_PRIVATE;

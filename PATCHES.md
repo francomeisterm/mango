@@ -493,3 +493,20 @@ refuses the combination, the atomic test fails and it composites as before.
 Opt-out: `WLR_DRM_NO_SDR_CURSOR=1` (no SDR cursor, so the old refusal applies).
 Needs a check on real hardware: cursor colour/brightness while a game with a
 cursor scans out (screenshots can't show it, capture forces composition).
+
+## HDR night light in the plane colour pipeline (2026-12-17)
+
+KWin-style: on PQ outputs, night light is now folded into the plane colour
+pipeline's 3x4 matrix, so an SDR fullscreen game scans out (pipeline 218)
+*with* night light, instead of acc238c4 dropping it. The matrix is the exact
+composite chain: native->dst * diag(factors) * sRGB->native * src->sRGB (the
+texture pass then the output pass); headless check with gammastep 4000 K and
+P3 native primaries: scanout matrix x multiplier matches composite to 8.6e-8.
+The SDR cursor (7ec3b297) goes through the same pipeline, so it gets night
+light too, like when composing.
+
+A buffer that scans out as is (native PQ, no pipeline) can't carry night
+light: as before, it scans out without it only when fullscreen
+(`WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT=1` blocks that), otherwise it composites.
+Opt-out of the pipeline part: `WLR_SCENE_NO_NIGHT_LIGHT_PLANE=1` (back to the
+acc238c4 behaviour).

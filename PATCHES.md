@@ -461,3 +461,17 @@ the Vulkan renderer (gbm buffers with modifier INVALID: "Format XR24 can't be
 used with modifier INVALID"); `LUMIOUS_HEADLESS=1` (shm) gives correct frames.
 The xdg-desktop-portal RemoteDesktop session uses the ScreenCast backend, so
 routing it means ScreenCast=luminous too.
+
+## HDR night light: fullscreen scans out without it (2026-12-16)
+
+3ca07be5 kept direct scanout off while a non-identity night light was set, so a
+fullscreen game on the HDR output always composited at night. Now, when the
+render list is a single buffer covering the whole output, scanout is tried
+despite the night light: the game scans out untinted (SDR->PQ plane pipeline),
+and whenever it composites (cursor, menu, windowed, scanout test failure) the
+night light is back. On HDR outputs the scanout path no longer pushes the gamma
+LUT to KMS (it would land on PQ code values). Night light changes during
+scanout are tracked in seen_hdr_gamma_factors, so they damage/log once instead
+of every frame. Opt-out: `WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT=1` (old behaviour).
+Headless HDR (gammastep 3500 -> 5000 while fullscreen): scan-out stays enabled,
+one log line per change; windowed white = 253/229/206 = 255 * factors^(1/2.2).

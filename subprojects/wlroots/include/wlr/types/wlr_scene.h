@@ -183,6 +183,8 @@ struct wlr_scene {
 		enum wlr_scene_debug_damage_option debug_damage_option;
 		bool direct_scanout;
 		bool no_plane_color;
+		// HDR night light: let a single fullscreen buffer scan out without it
+		bool night_light_scanout;
 		bool calculate_visibility;
 		bool highlight_transparent_region;
 	} WLR_PRIVATE;
@@ -369,6 +371,9 @@ struct wlr_scene_output {
 		// HDR (PQ) outputs: the gamma LUT as linear RGB factors folded into
 		// the composite matrix, and whether a LUT is set on the KMS CRTC.
 		float prev_hdr_gamma_factors[3];
+		// Last factors seen by build_state, also while scanning out (when the
+		// combined transform, and prev_hdr_gamma_factors, are not updated)
+		float seen_hdr_gamma_factors[3];
 		bool kms_gamma_applied;
 		// Magnifier: render the layout box at (zoom_x, zoom_y) of size
 		// output / zoom over the whole output. 1 = off.

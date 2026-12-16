@@ -411,6 +411,7 @@ struct wlr_scene *wlr_scene_create(void) {
 	scene->debug_damage_option = env_parse_switch("WLR_SCENE_DEBUG_DAMAGE", debug_damage_options);
 	scene->direct_scanout = !env_parse_bool("WLR_SCENE_DISABLE_DIRECT_SCANOUT");
 	scene->no_plane_color = env_parse_bool("WLR_SCENE_NO_PLANE_COLOR");
+	scene->night_light_scanout = !env_parse_bool("WLR_SCENE_NIGHT_LIGHT_NO_SCANOUT");
 	scene->calculate_visibility = !env_parse_bool("WLR_SCENE_DISABLE_VISIBILITY");
 	scene->highlight_transparent_region = env_parse_bool("WLR_SCENE_HIGHLIGHT_TRANSPARENT_REGION");
 
@@ -2925,6 +2926,7 @@ struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene,
 	scene_output->scene = scene;
 	for (int i = 0; i < 3; i++) {
 		scene_output->prev_hdr_gamma_factors[i] = 1.0f;
+		scene_output->seen_hdr_gamma_factors[i] = 1.0f;
 	}
 	scene_output->zoom = 1.0f;
 	wlr_addon_init(&scene_output->addon, &output->addons, scene, &output_addon_impl);
@@ -3296,6 +3298,24 @@ static bool scene_buffer_get_sdr_to_pq(const struct wlr_scene_buffer *buffer,
 	return true;
 }
 
+/*
+ * Whether a render list entry is a buffer covering the whole output, i.e. a
+ * fullscreen surface with nothing else visible on the output.
+ */
+static bool scene_entry_covers_output(const struct render_list_entry *entry,
+		const struct wlr_scene_output *scene_output) {
+	if (entry->node->type != WLR_SCENE_NODE_BUFFER) {
+		return false;
+	}
+	double width, height;
+	int output_width, output_height;
+	scene_node_get_size(entry->node, &width, &height);
+	wlr_output_effective_resolution(scene_output->output, &output_width, &output_height);
+	return round(entry->x - scene_output->x) == 0 &&
+		round(entry->y - scene_output->y) == 0 &&
+		round(width) == output_width && round(height) == output_height;
+}
+
 enum scene_direct_scanout_result {
 	// This scene node is not a candidate for scanout
 	SCANOUT_INELIGIBLE,
@@ -3543,7 +3563,7 @@ static bool scene_output_hdr_gamma_factors(struct wlr_scene_output *scene_output
 	}
 	if (identity) {
 		factors[0] = factors[1] = factors[2] = 1.0f;
-	} else if (memcmp(factors, scene_output->prev_hdr_gamma_factors, sizeof(float[3])) != 0) {
+	} else if (memcmp(factors, scene_output->seen_hdr_gamma_factors, sizeof(float[3])) != 0) {
 		wlr_log(WLR_DEBUG, "HDR night light on %s: linear RGB factors %.4f %.4f %.4f",
 			scene_output->output->name, factors[0], factors[1], factors[2]);
 	}
@@ -3691,9 +3711,11 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	float hdr_gamma_factors[3] = {1.0f, 1.0f, 1.0f};
 	if (hdr_out) {
 		render_gamma_lut = scene_output_hdr_gamma_factors(scene_output, hdr_gamma_factors);
-		if (memcmp(hdr_gamma_factors, scene_output->prev_hdr_gamma_factors,
+		if (memcmp(hdr_gamma_factors, scene_output->seen_hdr_gamma_factors,
 				sizeof(hdr_gamma_factors)) != 0) {
 			scene_output_damage_whole(scene_output);
+			memcpy(scene_output->seen_hdr_gamma_factors, hdr_gamma_factors,
+				sizeof(hdr_gamma_factors));
 		}
 		if (scene_output->kms_gamma_applied) {
 			wlr_output_state_set_color_transform(state, NULL);
@@ -3814,8 +3836,16 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// - There is only one entry in the render list
 	// - There are no color transforms that need to be applied
 	// - Damage highlight debugging is not enabled
+	// - On HDR outputs, night light (folded into the composite matrix) only
+	//   blocks it when the entry is not fullscreen: a fullscreen game scans
+	//   out without night light, and gets it back whenever it composites
 	enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
-	if (options->color_transform == NULL && !render_gamma_lut && !zoomed && list_len == 1
+	bool night_light_blocks = render_gamma_lut;
+	if (render_gamma_lut && hdr_out && scene_output->scene->night_light_scanout &&
+			list_len == 1 && scene_entry_covers_output(&list_data[0], scene_output)) {
+		night_light_blocks = false;
+	}
+	if (options->color_transform == NULL && !night_light_blocks && !zoomed && list_len == 1
 			&& debug_damage != WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
 		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data);
 	}
@@ -3845,7 +3875,10 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	}
 
 	if (scanout) {
-		scene_output_state_attempt_gamma(scene_output, state);
+		// HDR outputs never take the gamma LUT in KMS (see above)
+		if (!hdr_out) {
+			scene_output_state_attempt_gamma(scene_output, state);
+		}
 
 		if (timer) {
 			struct timespec end_time, duration;

@@ -563,3 +563,12 @@ row; parts without one get no lens, and edges at the output border stay flat.
 The blur margin grows by strength * (1 + chroma) so damage still covers it.
 Options `blur_lens_strength`/`_width`/`_chroma` (14/24/0.3); off unless a
 layer rule asks for it. Only Vulkan; GLES2 ignores it like blur.
+
+Follow-up (same day), after KWin's Better Blur glass fork (kwin-effects-glass,
+used by macos-tahoe-liquid-kde), which also samples inwards: the bend follows
+its circular bevel ("concave factor" 1 - sqrt(1 - smoothstep(t)^2)) instead of
+t^2, the bevel gathers light (`blur_lens_edge_light`, 0.5: the edge gets up to
+that fraction of its own colour added, so it glows in the colours behind it),
+the whole box magnifies slightly (`blur_lens_magnify`, 0.02), and small boxes
+get a rim to scale (at most 40% of the shorter side). Up to 32 boxes per
+surface. The blur margin also covers the magnification.

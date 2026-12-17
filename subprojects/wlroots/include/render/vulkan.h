@@ -324,6 +324,8 @@ struct wlr_vk_blur_pcr_data {
 	float lens_box[4];
 	// radius, strength, width, chroma
 	float lens_params[4];
+	// edge_light, magnify, unused, unused
+	float lens_light[4];
 };
 
 bool vulkan_setup_one_pass_framebuffer(struct wlr_vk_render_buffer *buffer,

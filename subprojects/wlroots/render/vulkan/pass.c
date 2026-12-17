@@ -1246,6 +1246,8 @@ static void blur_dispatch(struct wlr_vk_render_pass *pass, VkDescriptorSet ds,
 		pcr.lens_params[1] = lens->strength;
 		pcr.lens_params[2] = lens->width;
 		pcr.lens_params[3] = lens->chroma;
+		pcr.lens_light[0] = lens->edge_light;
+		pcr.lens_light[1] = lens->magnify;
 	}
 	vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, renderer->blur_pipe_layout,
 		0, 1, &ds, 0, NULL);

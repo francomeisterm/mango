@@ -349,6 +349,10 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->blur_lens_width = atof(value);
 	} else if (strcmp(key, "blur_lens_chroma") == 0) {
 		config->blur_lens_chroma = atof(value);
+	} else if (strcmp(key, "blur_lens_edge_light") == 0) {
+		config->blur_lens_edge_light = atof(value);
+	} else if (strcmp(key, "blur_lens_magnify") == 0) {
+		config->blur_lens_magnify = atof(value);
 	} else if (strcmp(key, "shadows") == 0) {
 		config->shadows = atoi(value);
 	} else if (strcmp(key, "shadow_only_floating") == 0) {
@@ -2779,6 +2783,8 @@ void set_value_default() {
 	config.blur_lens_strength = 14.0f;
 	config.blur_lens_width = 24.0f;
 	config.blur_lens_chroma = 0.3f;
+	config.blur_lens_edge_light = 0.5f;
+	config.blur_lens_magnify = 0.02f;
 	config.shadows = 0;
 	config.shadow_only_floating = 1;
 	config.layer_shadows = 0;

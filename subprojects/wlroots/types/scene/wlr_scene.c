@@ -1802,6 +1802,18 @@ void wlr_scene_set_blur_lens(struct wlr_scene *scene, float strength, float widt
 	scene_node_update(&scene->tree.node, NULL);
 }
 
+void wlr_scene_set_blur_lens_light(struct wlr_scene *scene, float edge_light,
+		float magnify) {
+	edge_light = edge_light < 0 ? 0 : edge_light;
+	magnify = magnify < 0 ? 0 : magnify > 0.5f ? 0.5f : magnify;
+	if (scene->blur.lens_edge_light == edge_light && scene->blur.lens_magnify == magnify) {
+		return;
+	}
+	scene->blur.lens_edge_light = edge_light;
+	scene->blur.lens_magnify = magnify;
+	scene_node_update(&scene->tree.node, NULL);
+}
+
 void wlr_scene_set_blur_passes(struct wlr_scene *scene, int passes) {
 	if (scene->blur.passes == passes) {
 		return;
@@ -2312,8 +2324,10 @@ static bool get_sdr_on_hdr_primaries(const struct wlr_scene_buffer *scene_buffer
 }
 
 static int scene_blur_margin(const struct wlr_scene *scene) {
-	// The lens samples up to strength * (1 + chroma) further in
-	double lens = scene->blur.lens_strength * (1 + scene->blur.lens_chroma);
+	// The lens samples up to strength * (1 + chroma) further in, plus the
+	// magnification of up to half an output (1024 px covers 4K at scale 1)
+	double lens = scene->blur.lens_strength * (1 + scene->blur.lens_chroma) +
+		scene->blur.lens_magnify * 1024;
 	return ceil(2 * scene->blur.size * (1 << scene->blur.passes) + lens) + 1;
 }
 
@@ -2459,6 +2473,8 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 			lens.strength = scene->blur.lens_strength * data->scale;
 			lens.width = scene->blur.lens_width * data->scale;
 			lens.chroma = scene->blur.lens_chroma;
+			lens.edge_light = scene->blur.lens_edge_light;
+			lens.magnify = scene->blur.lens_magnify;
 		}
 		pixman_region32_intersect(&region, &region, render_region);
 	}

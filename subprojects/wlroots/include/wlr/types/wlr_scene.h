@@ -168,7 +168,7 @@ struct wlr_scene {
 		int passes;
 		float size, contrast, brightness, vibrancy, noise;
 		// Liquid glass, see struct wlr_render_blur_lens
-		float lens_strength, lens_width, lens_chroma;
+		float lens_strength, lens_width, lens_chroma, lens_edge_light, lens_magnify;
 	} blur;
 
 	bool restack_xwayland_surfaces;
@@ -842,6 +842,11 @@ void wlr_scene_set_blur_passes(struct wlr_scene *scene, int passes);
 void wlr_scene_set_blur_lens(struct wlr_scene *scene, float strength, float width,
 	float chroma);
 void wlr_scene_buffer_set_blur_lens(struct wlr_scene_buffer *scene_buffer, bool lens);
+/**
+ * Light gathered at the lens edge (fraction of its own colour added there) and
+ * how much the whole box magnifies (fraction).
+ */
+void wlr_scene_set_blur_lens_light(struct wlr_scene *scene, float edge_light, float magnify);
 void wlr_scene_set_blur_style(struct wlr_scene *scene, float size, float contrast,
 	float brightness, float vibrancy, float noise);
 

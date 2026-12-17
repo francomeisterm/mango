@@ -2368,18 +2368,23 @@ static int scene_blur_margin(const struct wlr_scene *scene) {
  */
 #define SCENE_BLUR_LENS_MAX_RECTS 8192
 
-static void scene_blur_lens_log_limit(bool rects, bool boxes) {
-	static bool logged_rects = false, logged_boxes = false;
-	if (rects && !logged_rects) {
-		wlr_log(WLR_INFO, "blur lens: region has more than %d rectangles, "
-			"no lens on it", SCENE_BLUR_LENS_MAX_RECTS);
+// At most once every 10 s: it runs for every lensed buffer on every frame
+static void scene_blur_lens_log_limit(int rects_len, bool boxes) {
+	static int64_t last_ms = -10000;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	int64_t now_ms = timespec_to_msec(&now);
+	if (now_ms - last_ms < 10000) {
+		return;
 	}
-	if (boxes && !logged_boxes) {
+	last_ms = now_ms;
+	if (rects_len > SCENE_BLUR_LENS_MAX_RECTS) {
+		wlr_log(WLR_INFO, "blur lens: region has %d rectangles, more than %d: "
+			"no lens on it", rects_len, SCENE_BLUR_LENS_MAX_RECTS);
+	} else if (boxes) {
 		wlr_log(WLR_INFO, "blur lens: region has more than %d parts, "
 			"the rest get no lens", WLR_RENDER_BLUR_LENS_MAX);
 	}
-	logged_rects = rects;
-	logged_boxes = boxes;
 }
 
 static float scene_blur_lens_radius_from_inset(int inset) {
@@ -2393,11 +2398,10 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 	const pixman_box32_t *rects = pixman_region32_rectangles(region, &rects_len);
 	lens->boxes_len = 0;
 	if (rects_len == 0) {
-		scene_blur_lens_log_limit(false, false);
 		return;
 	}
 	if (rects_len > SCENE_BLUR_LENS_MAX_RECTS) {
-		scene_blur_lens_log_limit(true, false);
+		scene_blur_lens_log_limit(rects_len, false);
 		return;
 	}
 	int *parent = malloc(rects_len * sizeof(*parent));
@@ -2498,7 +2502,9 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		lens->boxes_len++;
 	}
 	free(parent);
-	scene_blur_lens_log_limit(false, too_many);
+	if (too_many) {
+		scene_blur_lens_log_limit(rects_len, true);
+	}
 }
 
 static void subtract_rounded_corners(pixman_region32_t *region, const struct wlr_box *box,

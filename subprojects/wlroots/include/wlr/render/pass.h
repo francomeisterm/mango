@@ -266,6 +266,9 @@ struct wlr_render_blur_lens {
 	float edge_light;
 	// The whole box magnifies what's behind it by this fraction
 	float magnify;
+	// Readability: pulls the brightness (gamma-encoded luma) towards luma by
+	// this much, keeping the colour, and tames it at the rim. 0 leaves it.
+	float legibility, luma;
 };
 
 struct wlr_render_blur_options {

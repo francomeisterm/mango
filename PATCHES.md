@@ -572,3 +572,14 @@ that fraction of its own colour added, so it glows in the colours behind it),
 the whole box magnifies slightly (`blur_lens_magnify`, 0.02), and small boxes
 get a rim to scale (at most 40% of the shorter side). Up to 32 boxes per
 surface. The blur margin also covers the magnification.
+
+Glass tiles (2026-12-17, branch `glass-legibility`): readability inside the lens
+pass, from ii's liquid-glass shader. `blur_lens_legibility` (0 = off) pulls the
+gamma-encoded luma towards `blur_lens_luma`, keeping chroma (scaled by up to
+0.6, gamut-limited); at the rim (edge = 0.85 * concave) only extremes are
+tamed. Runs before the edge light, also on the flat inside; HDR (>1) left alone.
+Push constants lens_light.z/.w. `blur_lens_passes` blurs lens buffers with their
+own pass count (margin uses the larger). Box split: up to 8192 rectangles
+(was 1024; an 18-tile region needs ~709), radius also from the first row's
+inset (r = i + 0.5 + sqrt(i), rows alone read 20 as 16), and an info log when
+either limit is hit.

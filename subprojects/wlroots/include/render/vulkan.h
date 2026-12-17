@@ -324,7 +324,7 @@ struct wlr_vk_blur_pcr_data {
 	float lens_box[4];
 	// radius, strength, width, chroma
 	float lens_params[4];
-	// edge_light, magnify, unused, unused
+	// edge_light, magnify, legibility, luma
 	float lens_light[4];
 };
 

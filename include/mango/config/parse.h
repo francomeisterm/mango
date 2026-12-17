@@ -550,6 +550,9 @@ typedef struct {
 	float blur_lens_chroma;
 	float blur_lens_edge_light;
 	float blur_lens_magnify;
+	float blur_lens_legibility;
+	float blur_lens_luma;
+	int32_t blur_lens_passes;
 	int32_t shadows;
 	int32_t shadow_only_floating;
 	int32_t layer_shadows;

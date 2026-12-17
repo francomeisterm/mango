@@ -1814,6 +1814,27 @@ void wlr_scene_set_blur_lens_light(struct wlr_scene *scene, float edge_light,
 	scene_node_update(&scene->tree.node, NULL);
 }
 
+void wlr_scene_set_blur_lens_legibility(struct wlr_scene *scene, float legibility,
+		float luma) {
+	legibility = legibility < 0 ? 0 : legibility > 1 ? 1 : legibility;
+	luma = luma < 0 ? 0 : luma > 1 ? 1 : luma;
+	if (scene->blur.lens_legibility == legibility && scene->blur.lens_luma == luma) {
+		return;
+	}
+	scene->blur.lens_legibility = legibility;
+	scene->blur.lens_luma = luma;
+	scene_node_update(&scene->tree.node, NULL);
+}
+
+void wlr_scene_set_blur_lens_passes(struct wlr_scene *scene, int passes) {
+	passes = passes < 0 ? 0 : passes;
+	if (scene->blur.lens_passes == passes) {
+		return;
+	}
+	scene->blur.lens_passes = passes;
+	scene_node_update(&scene->tree.node, NULL);
+}
+
 void wlr_scene_set_blur_passes(struct wlr_scene *scene, int passes) {
 	if (scene->blur.passes == passes) {
 		return;
@@ -2328,7 +2349,9 @@ static int scene_blur_margin(const struct wlr_scene *scene) {
 	// magnification of up to half an output (1024 px covers 4K at scale 1)
 	double lens = scene->blur.lens_strength * (1 + scene->blur.lens_chroma) +
 		scene->blur.lens_magnify * 1024;
-	return ceil(2 * scene->blur.size * (1 << scene->blur.passes) + lens) + 1;
+	int passes = scene->blur.lens_passes > scene->blur.passes ?
+		scene->blur.lens_passes : scene->blur.passes;
+	return ceil(2 * scene->blur.size * (1 << passes) + lens) + 1;
 }
 
 /*
@@ -2338,13 +2361,43 @@ static int scene_blur_margin(const struct wlr_scene *scene) {
  * before the first and after the last full-width row. Parts without a
  * full-width row aren't boxes and get no lens. Edges at the border of the
  * buffer are pushed out of it, there is nothing past them to bend around.
+ *
+ * The radius is the larger of the number of rounded rows and what the inset of
+ * the first (or last) row implies: rasterizers round the rows near the end of
+ * the arc to full width, so the row count alone reads radius 20 as 16.
  */
+#define SCENE_BLUR_LENS_MAX_RECTS 8192
+
+static void scene_blur_lens_log_limit(bool rects, bool boxes) {
+	static bool logged_rects = false, logged_boxes = false;
+	if (rects && !logged_rects) {
+		wlr_log(WLR_INFO, "blur lens: region has more than %d rectangles, "
+			"no lens on it", SCENE_BLUR_LENS_MAX_RECTS);
+	}
+	if (boxes && !logged_boxes) {
+		wlr_log(WLR_INFO, "blur lens: region has more than %d parts, "
+			"the rest get no lens", WLR_RENDER_BLUR_LENS_MAX);
+	}
+	logged_rects = rects;
+	logged_boxes = boxes;
+}
+
+static float scene_blur_lens_radius_from_inset(int inset) {
+	// Row centre 0.5 px in: inset = r - sqrt(r - 0.25), so r = i + 0.5 + sqrt(i)
+	return inset > 0 ? inset + 0.5f + sqrtf(inset) : 0;
+}
+
 static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		int height, struct wlr_render_blur_lens *lens) {
 	int rects_len;
 	const pixman_box32_t *rects = pixman_region32_rectangles(region, &rects_len);
 	lens->boxes_len = 0;
-	if (rects_len == 0 || rects_len > 1024) {
+	if (rects_len == 0) {
+		scene_blur_lens_log_limit(false, false);
+		return;
+	}
+	if (rects_len > SCENE_BLUR_LENS_MAX_RECTS) {
+		scene_blur_lens_log_limit(true, false);
 		return;
 	}
 	int *parent = malloc(rects_len * sizeof(*parent));
@@ -2379,10 +2432,14 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		}
 	}
 
-	for (int root = 0; root < rects_len &&
-			lens->boxes_len < WLR_RENDER_BLUR_LENS_MAX; root++) {
+	bool too_many = false;
+	for (int root = 0; root < rects_len; root++) {
 		if (parent[root] != root) {
 			continue;
+		}
+		if (lens->boxes_len == WLR_RENDER_BLUR_LENS_MAX) {
+			too_many = true;
+			break;
 		}
 		pixman_box32_t ext = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
 		for (int i = root; i < rects_len; i++) {
@@ -2399,12 +2456,22 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 			ext.y2 = rects[i].y2 > ext.y2 ? rects[i].y2 : ext.y2;
 		}
 		int first_full = -1, last_full = -1;
+		int top_inset = 0, bottom_inset = 0;
 		for (int i = root; i < rects_len; i++) {
 			int r = i;
 			while (parent[r] != r) {
 				r = parent[r];
 			}
-			if (r == root && rects[i].x1 == ext.x1 && rects[i].x2 == ext.x2) {
+			if (r != root) {
+				continue;
+			}
+			if (rects[i].y1 == ext.y1 && rects[i].x1 - ext.x1 > top_inset) {
+				top_inset = rects[i].x1 - ext.x1;
+			}
+			if (rects[i].y2 == ext.y2 && rects[i].x1 - ext.x1 > bottom_inset) {
+				bottom_inset = rects[i].x1 - ext.x1;
+			}
+			if (rects[i].x1 == ext.x1 && rects[i].x2 == ext.x2) {
 				if (first_full < 0) {
 					first_full = rects[i].y1;
 				}
@@ -2415,15 +2482,23 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 			continue;
 		}
 		int top = first_full - ext.y1, bottom = ext.y2 - last_full;
+		float rows = top > bottom ? top : bottom;
+		float from_inset = scene_blur_lens_radius_from_inset(
+			top_inset > bottom_inset ? top_inset : bottom_inset);
+		// Never more than the rounded rows allow
+		if (from_inset > rows && from_inset < rows * 1.5f + 2) {
+			rows = from_inset;
+		}
 		const int far = 1 << 16;
 		lens->boxes[lens->boxes_len].x1 = ext.x1 <= 1 ? -far : ext.x1;
 		lens->boxes[lens->boxes_len].y1 = ext.y1 <= 1 ? -far : ext.y1;
 		lens->boxes[lens->boxes_len].x2 = ext.x2 >= width - 1 ? far : ext.x2;
 		lens->boxes[lens->boxes_len].y2 = ext.y2 >= height - 1 ? far : ext.y2;
-		lens->boxes[lens->boxes_len].radius = top > bottom ? top : bottom;
+		lens->boxes[lens->boxes_len].radius = rows;
 		lens->boxes_len++;
 	}
 	free(parent);
+	scene_blur_lens_log_limit(false, too_many);
 }
 
 static void subtract_rounded_corners(pixman_region32_t *region, const struct wlr_box *box,
@@ -2447,6 +2522,10 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 		const pixman_region32_t *render_region, const pixman_region32_t *translucent,
 		const struct wlr_box *dst_box, double scale, int dx, int dy, bool workspace) {
 	int passes = data->output->scene->blur.passes;
+	if (scene_buffer->blur_lens && data->output->scene->blur.lens_passes > 0 &&
+			!pixman_region32_empty(&scene_buffer->blur_region)) {
+		passes = data->output->scene->blur.lens_passes;
+	}
 	if (passes <= 0 || scene_buffer->opacity <= 0 ||
 			(!scene_buffer->blur && pixman_region32_empty(&scene_buffer->blur_region))) {
 		return;
@@ -2475,6 +2554,8 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 			lens.chroma = scene->blur.lens_chroma;
 			lens.edge_light = scene->blur.lens_edge_light;
 			lens.magnify = scene->blur.lens_magnify;
+			lens.legibility = scene->blur.lens_legibility;
+			lens.luma = scene->blur.lens_luma;
 		}
 		pixman_region32_intersect(&region, &region, render_region);
 	}

@@ -25,7 +25,7 @@ layout (push_constant) uniform PushConstants {
 	int pad;
 	vec4 lens_box; // x1, y1, x2, y2
 	vec4 lens_params; // radius, strength, width, chroma
-	vec4 lens_light; // edge_light, magnify
+	vec4 lens_light; // edge_light, magnify, legibility, luma
 } data;
 
 // Matches enum wlr_vk_blur_mode
@@ -201,6 +201,35 @@ float box_distance(vec2 p) {
 	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
+// Readability for text on the glass: pull the brightness towards the luma
+// target by legibility, keeping the colour (its chroma shrinks a little, never
+// past the gamut), and at the rim (edge) tame only the extremes instead. Works
+// on gamma-encoded, straight colour. Legibility 0 leaves it.
+vec3 legible(vec3 c, float edge) {
+	float k = data.lens_light.z, s = data.lens_light.w;
+	if (k <= 0.0) {
+		return c;
+	}
+	float y = dot(c, vec3(0.2126, 0.7152, 0.0722)), d = y - s;
+	float soft = s + d * 0.6 / (0.6 + abs(d));
+	float y2 = mix(mix(y, s, k), soft, edge);
+	vec3 ch = (c - y) * mix(1.0, 0.6, k * (1.0 - edge));
+	vec3 lim = mix(y2 / max(-ch, vec3(1e-5)), (1.0 - y2) / max(ch, vec3(1e-5)), step(0.0, ch));
+	return y2 + ch * clamp(min(lim.r, min(lim.g, lim.b)), 0.0, 1.0);
+}
+
+vec4 legible_premul(vec4 color, float edge) {
+	if (data.lens_light.z <= 0.0 || color.a <= 0.0) {
+		return color;
+	}
+	// HDR content (above 1) has no place on this curve
+	vec3 c = color.rgb / color.a;
+	if (max(c.r, max(c.g, c.b)) > 1.0) {
+		return color;
+	}
+	return vec4(legible(c, edge) * color.a, color.a);
+}
+
 // The last up pass, seen through a slab of glass with a rounded bevel: the
 // whole box magnifies a little, and near the edge the bevel bends the view
 // inwards (so it never reads the content next to the box), steeply at the
@@ -234,7 +263,7 @@ vec4 lens(vec2 pos) {
 		return up(uv);
 	}
 	if (inside >= width) {
-		return up(clamp(base, lo, hi) / size);
+		return legible_premul(up(clamp(base, lo, hi) / size), 0.0);
 	}
 	vec2 normal = vec2(
 		box_distance(pos + vec2(1, 0)) - box_distance(pos - vec2(1, 0)),
@@ -252,6 +281,7 @@ vec4 lens(vec2 pos) {
 		color.r = up(clamp(base - bend * (1.0 + chroma), lo, hi) / size).r;
 		color.b = up(clamp(base - bend * (1.0 - chroma), lo, hi) / size).b;
 	}
+	color = legible_premul(color, 0.85 * concave);
 	color.rgb *= 1.0 + data.lens_light.x * concave;
 	return color;
 }

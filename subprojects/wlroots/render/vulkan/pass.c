@@ -1205,7 +1205,8 @@ static int mip_size(int size, int level) {
 
 static void blur_dispatch(struct wlr_vk_render_pass *pass, VkDescriptorSet ds,
 		const pixman_box32_t *box, int level, int width, int height,
-		const struct wlr_render_blur_options *options, enum wlr_vk_blur_mode mode) {
+		const struct wlr_render_blur_options *options, enum wlr_vk_blur_mode mode,
+		int lens_index) {
 	VkCommandBuffer cb = pass->command_buffer->vk;
 	struct wlr_vk_renderer *renderer = pass->renderer;
 
@@ -1235,6 +1236,17 @@ static void blur_dispatch(struct wlr_vk_render_pass *pass, VkDescriptorSet ds,
 		.origin = { x1, y1 },
 		.passes = options->passes,
 	};
+	if (mode == WLR_VK_BLUR_MODE_LENS) {
+		const struct wlr_render_blur_lens *lens = options->lens;
+		pcr.lens_box[0] = lens->boxes[lens_index].x1;
+		pcr.lens_box[1] = lens->boxes[lens_index].y1;
+		pcr.lens_box[2] = lens->boxes[lens_index].x2;
+		pcr.lens_box[3] = lens->boxes[lens_index].y2;
+		pcr.lens_params[0] = lens->boxes[lens_index].radius;
+		pcr.lens_params[1] = lens->strength;
+		pcr.lens_params[2] = lens->width;
+		pcr.lens_params[3] = lens->chroma;
+	}
 	vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, renderer->blur_pipe_layout,
 		0, 1, &ds, 0, NULL);
 	vkCmdPushConstants(cb, renderer->blur_pipe_layout, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -1291,13 +1303,13 @@ static void render_pass_add_blur(struct wlr_render_pass *wlr_pass,
 	}
 
 	blur_dispatch(pass, buffer->two_pass.blur_prepare_ds, &box, 0, width, height, options,
-		WLR_VK_BLUR_MODE_PREPARE);
+		WLR_VK_BLUR_MODE_PREPARE, -1);
 
 	for (int i = 0; i < passes; i++) {
 		blur_image_barrier(cb, blur, i, VK_IMAGE_LAYOUT_GENERAL,
 			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		blur_dispatch(pass, buffer->two_pass.blur_down_ds[i], &box, i + 1,
-			width, height, options, WLR_VK_BLUR_MODE_DOWN);
+			width, height, options, WLR_VK_BLUR_MODE_DOWN, -1);
 	}
 	for (int i = passes - 1; i >= 0; i--) {
 		blur_image_barrier(cb, blur, i + 1, VK_IMAGE_LAYOUT_GENERAL,
@@ -1306,7 +1318,25 @@ static void render_pass_add_blur(struct wlr_render_pass *wlr_pass,
 			VK_IMAGE_LAYOUT_GENERAL);
 		blur_dispatch(pass, buffer->two_pass.blur_up_ds[i], &box, i,
 			width, height, options,
-			i == 0 ? WLR_VK_BLUR_MODE_LAST_UP : WLR_VK_BLUR_MODE_UP);
+			i == 0 ? WLR_VK_BLUR_MODE_LAST_UP : WLR_VK_BLUR_MODE_UP, -1);
+	}
+
+	// Redo the last pass through the lens where a box meets the clip. Level 1
+	// is still readable, so this only writes level 0 again.
+	const struct wlr_render_blur_lens *lens = options->lens;
+	for (int i = 0; lens != NULL && i < lens->boxes_len; i++) {
+		pixman_box32_t lens_box = {
+			.x1 = lens->boxes[i].x1 > extents->x1 ? lens->boxes[i].x1 : extents->x1,
+			.y1 = lens->boxes[i].y1 > extents->y1 ? lens->boxes[i].y1 : extents->y1,
+			.x2 = lens->boxes[i].x2 < extents->x2 ? lens->boxes[i].x2 : extents->x2,
+			.y2 = lens->boxes[i].y2 < extents->y2 ? lens->boxes[i].y2 : extents->y2,
+		};
+		if (lens_box.x1 >= lens_box.x2 || lens_box.y1 >= lens_box.y2) {
+			continue;
+		}
+		blur_image_barrier(cb, blur, 0, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
+		blur_dispatch(pass, buffer->two_pass.blur_up_ds[0], &lens_box, 0,
+			width, height, options, WLR_VK_BLUR_MODE_LENS, i);
 	}
 
 	blur_image_barrier(cb, blur, 0, VK_IMAGE_LAYOUT_GENERAL,

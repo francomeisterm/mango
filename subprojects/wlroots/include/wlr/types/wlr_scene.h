@@ -167,6 +167,8 @@ struct wlr_scene {
 	struct {
 		int passes;
 		float size, contrast, brightness, vibrancy, noise;
+		// Liquid glass, see struct wlr_render_blur_lens
+		float lens_strength, lens_width, lens_chroma;
 	} blur;
 
 	bool restack_xwayland_surfaces;
@@ -271,6 +273,9 @@ struct wlr_scene_buffer {
 	bool blur;
 	// Blur behind this region too, in surface-local coordinates
 	pixman_region32_t blur_region;
+	// Bend that blur like liquid glass near the edges of each rounded box in
+	// blur_region
+	bool blur_lens;
 
 	// May be NULL
 	struct wlr_buffer *buffer;
@@ -828,6 +833,15 @@ void wlr_scene_buffer_set_blur_region(struct wlr_scene_buffer *scene_buffer,
  * Set how many passes wlr_scene blurs with, each one doubles the blur size.
  */
 void wlr_scene_set_blur_passes(struct wlr_scene *scene, int passes);
+/**
+ * Bend the blur region of buffers with blur_lens near its edges, like liquid
+ * glass. strength is the sample offset at the edge and width how far in the
+ * rim reaches, both in pixels; chroma splits the colour channels. A strength
+ * of 0 turns it off.
+ */
+void wlr_scene_set_blur_lens(struct wlr_scene *scene, float strength, float width,
+	float chroma);
+void wlr_scene_buffer_set_blur_lens(struct wlr_scene_buffer *scene_buffer, bool lens);
 void wlr_scene_set_blur_style(struct wlr_scene *scene, float size, float contrast,
 	float brightness, float vibrancy, float noise);
 

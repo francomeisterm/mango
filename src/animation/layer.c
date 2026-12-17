@@ -302,6 +302,7 @@ void layer_draw_shadow(LayerSurface *l) {
 struct layer_blur_data {
 	struct wlr_surface *main_surface;
 	bool blur;
+	bool lens;
 };
 
 static void layer_buffer_set_blur(struct wlr_scene_buffer *buffer, int32_t sx,
@@ -316,6 +317,9 @@ static void layer_buffer_set_blur(struct wlr_scene_buffer *buffer, int32_t sx,
 	 * ext-background-effect-v1 instead, which works regardless of this. */
 	wlr_scene_buffer_set_blur(buffer, blur->blur && scene_surface->surface ==
 														 blur->main_surface);
+	/* The lens bends the ext-background-effect blur, so it is independent of
+	 * blur_layer too. */
+	wlr_scene_buffer_set_blur_lens(buffer, blur->lens);
 }
 
 void layer_apply_effects(LayerSurface *l) {
@@ -326,6 +330,7 @@ void layer_apply_effects(LayerSurface *l) {
 	struct layer_blur_data blur = {
 		.main_surface = l->layer_surface->surface,
 		.blur = eligible && config.blur && config.blur_layer && !l->no_blur,
+		.lens = eligible && config.blur && l->blur_lens,
 	};
 	wlr_scene_node_for_each_buffer(&l->scene->node, layer_buffer_set_blur,
 								   &blur);

@@ -22,6 +22,9 @@ layout (push_constant) uniform PushConstants {
 	float noise;
 	ivec2 origin;
 	int passes;
+	int pad;
+	vec4 lens_box; // x1, y1, x2, y2
+	vec4 lens_params; // radius, strength, width, chroma
 } data;
 
 // Matches enum wlr_vk_blur_mode
@@ -29,6 +32,7 @@ layout (push_constant) uniform PushConstants {
 #define BLUR_MODE_DOWN 1
 #define BLUR_MODE_UP 2
 #define BLUR_MODE_LAST_UP 3
+#define BLUR_MODE_LENS 4
 
 vec3 gamma_encode(vec3 color) {
 	return pow(max(color, vec3(0)), vec3(1.0 / 2.2));
@@ -187,6 +191,49 @@ vec4 finish(vec4 color, vec2 uv) {
 	return color;
 }
 
+// Signed distance to the rounded box, negative inside
+float box_distance(vec2 p) {
+	vec2 center = (data.lens_box.xy + data.lens_box.zw) * 0.5;
+	vec2 half_size = (data.lens_box.zw - data.lens_box.xy) * 0.5;
+	float radius = min(data.lens_params.x, min(half_size.x, half_size.y));
+	vec2 q = abs(p - center) - half_size + radius;
+	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// The last up pass, sampled from further inside near the edge of the box.
+// Sampling inwards never reads the content next to the box, and the bend
+// grows quadratically towards the edge like the curved rim of a glass slab.
+vec4 lens(vec2 pos) {
+	vec2 size = vec2(imageSize(dst));
+	vec2 uv = pos / size;
+	float strength = data.lens_params.y;
+	float width = data.lens_params.z;
+	float chroma = data.lens_params.w;
+
+	float inside = -box_distance(pos);
+	if (inside < 0.0 || inside >= width) {
+		return up(uv);
+	}
+	vec2 normal = vec2(
+		box_distance(pos + vec2(1, 0)) - box_distance(pos - vec2(1, 0)),
+		box_distance(pos + vec2(0, 1)) - box_distance(pos - vec2(0, 1)));
+	if (dot(normal, normal) < 1e-6) {
+		return up(uv);
+	}
+	normal = normalize(normal);
+	float t = 1.0 - inside / width;
+	vec2 bend = normal * strength * t * t;
+
+	vec2 lo = max(data.lens_box.xy, vec2(0)) + 0.5;
+	vec2 hi = min(data.lens_box.zw, size) - 0.5;
+	vec4 color = up(clamp(pos - bend, lo, hi) / size);
+	if (chroma > 0.0) {
+		color.r = up(clamp(pos - bend * (1.0 + chroma), lo, hi) / size).r;
+		color.b = up(clamp(pos - bend * (1.0 - chroma), lo, hi) / size).b;
+	}
+	return color;
+}
+
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy) + data.origin;
 	vec2 uv = (vec2(pos) + 0.5) / vec2(imageSize(dst));
@@ -198,6 +245,8 @@ void main() {
 		color = down(uv);
 	} else if (data.mode == BLUR_MODE_UP) {
 		color = up(uv);
+	} else if (data.mode == BLUR_MODE_LENS) {
+		color = finish(lens(vec2(pos) + 0.5), uv);
 	} else {
 		color = finish(up(uv), uv);
 	}

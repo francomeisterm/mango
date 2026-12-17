@@ -265,6 +265,7 @@ typedef struct {
 	int32_t no_blur;
 	int32_t no_animation;
 	int32_t no_shadow;
+	int32_t blur_lens;
 } ConfigLayerRule;
 
 typedef struct {
@@ -543,6 +544,10 @@ typedef struct {
 		float contrast;
 		float saturation;
 	} blur_params;
+	/* Liquid glass on layers with layer_rule blur_lens:1 */
+	float blur_lens_strength;
+	float blur_lens_width;
+	float blur_lens_chroma;
 	int32_t shadows;
 	int32_t shadow_only_floating;
 	int32_t layer_shadows;

@@ -306,6 +306,7 @@ enum wlr_vk_blur_mode {
 	WLR_VK_BLUR_MODE_DOWN,
 	WLR_VK_BLUR_MODE_UP,
 	WLR_VK_BLUR_MODE_LAST_UP,
+	WLR_VK_BLUR_MODE_LENS,
 };
 
 struct wlr_vk_blur_pcr_data {
@@ -318,6 +319,11 @@ struct wlr_vk_blur_pcr_data {
 	float noise;
 	int32_t origin[2];
 	int32_t passes;
+	int32_t pad;
+	// WLR_VK_BLUR_MODE_LENS only: x1, y1, x2, y2 of the rounded box
+	float lens_box[4];
+	// radius, strength, width, chroma
+	float lens_params[4];
 };
 
 bool vulkan_setup_one_pass_framebuffer(struct wlr_vk_render_buffer *buffer,

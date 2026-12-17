@@ -1774,6 +1774,34 @@ void wlr_scene_buffer_set_blur_region(struct wlr_scene_buffer *scene_buffer,
 	scene_node_update(&scene_buffer->node, NULL);
 }
 
+void wlr_scene_buffer_set_blur_lens(struct wlr_scene_buffer *scene_buffer, bool lens) {
+	if (scene_buffer->blur_lens == lens) {
+		return;
+	}
+	scene_buffer->blur_lens = lens;
+	scene_node_update(&scene_buffer->node, NULL);
+}
+
+void wlr_scene_set_blur_lens(struct wlr_scene *scene, float strength, float width,
+		float chroma) {
+	if (strength < 0) {
+		strength = 0;
+	}
+	if (chroma < 0) {
+		chroma = 0;
+	} else if (chroma > 1) {
+		chroma = 1;
+	}
+	if (scene->blur.lens_strength == strength && scene->blur.lens_width == width &&
+			scene->blur.lens_chroma == chroma) {
+		return;
+	}
+	scene->blur.lens_strength = strength;
+	scene->blur.lens_width = width;
+	scene->blur.lens_chroma = chroma;
+	scene_node_update(&scene->tree.node, NULL);
+}
+
 void wlr_scene_set_blur_passes(struct wlr_scene *scene, int passes) {
 	if (scene->blur.passes == passes) {
 		return;
@@ -2284,7 +2312,104 @@ static bool get_sdr_on_hdr_primaries(const struct wlr_scene_buffer *scene_buffer
 }
 
 static int scene_blur_margin(const struct wlr_scene *scene) {
-	return ceil(2 * scene->blur.size * (1 << scene->blur.passes)) + 1;
+	// The lens samples up to strength * (1 + chroma) further in
+	double lens = scene->blur.lens_strength * (1 + scene->blur.lens_chroma);
+	return ceil(2 * scene->blur.size * (1 << scene->blur.passes) + lens) + 1;
+}
+
+/*
+ * Ext-background-effect regions come as bands of rectangles, the rounded
+ * corners as rows of their own. Split the region into its connected parts and
+ * take each as a rounded box: its extents, with as many rounded rows as come
+ * before the first and after the last full-width row. Parts without a
+ * full-width row aren't boxes and get no lens. Edges at the border of the
+ * buffer are pushed out of it, there is nothing past them to bend around.
+ */
+static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
+		int height, struct wlr_render_blur_lens *lens) {
+	int rects_len;
+	const pixman_box32_t *rects = pixman_region32_rectangles(region, &rects_len);
+	lens->boxes_len = 0;
+	if (rects_len == 0 || rects_len > 1024) {
+		return;
+	}
+	int *parent = malloc(rects_len * sizeof(*parent));
+	if (parent == NULL) {
+		return;
+	}
+	for (int i = 0; i < rects_len; i++) {
+		parent[i] = i;
+	}
+	for (int i = 0; i < rects_len; i++) {
+		for (int j = i + 1; j < rects_len; j++) {
+			bool below = rects[j].y1 == rects[i].y2;
+			bool beside = rects[j].y1 == rects[i].y1 &&
+				(rects[j].x1 == rects[i].x2 || rects[i].x1 == rects[j].x2);
+			if (rects[j].y1 > rects[i].y2) {
+				break;
+			}
+			if (!beside && !(below && rects[j].x1 < rects[i].x2 &&
+					rects[i].x1 < rects[j].x2)) {
+				continue;
+			}
+			int a = i, b = j;
+			while (parent[a] != a) {
+				a = parent[a];
+			}
+			while (parent[b] != b) {
+				b = parent[b];
+			}
+			if (a != b) {
+				parent[b > a ? b : a] = b > a ? a : b;
+			}
+		}
+	}
+
+	for (int root = 0; root < rects_len &&
+			lens->boxes_len < WLR_RENDER_BLUR_LENS_MAX; root++) {
+		if (parent[root] != root) {
+			continue;
+		}
+		pixman_box32_t ext = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
+		for (int i = root; i < rects_len; i++) {
+			int r = i;
+			while (parent[r] != r) {
+				r = parent[r];
+			}
+			if (r != root) {
+				continue;
+			}
+			ext.x1 = rects[i].x1 < ext.x1 ? rects[i].x1 : ext.x1;
+			ext.y1 = rects[i].y1 < ext.y1 ? rects[i].y1 : ext.y1;
+			ext.x2 = rects[i].x2 > ext.x2 ? rects[i].x2 : ext.x2;
+			ext.y2 = rects[i].y2 > ext.y2 ? rects[i].y2 : ext.y2;
+		}
+		int first_full = -1, last_full = -1;
+		for (int i = root; i < rects_len; i++) {
+			int r = i;
+			while (parent[r] != r) {
+				r = parent[r];
+			}
+			if (r == root && rects[i].x1 == ext.x1 && rects[i].x2 == ext.x2) {
+				if (first_full < 0) {
+					first_full = rects[i].y1;
+				}
+				last_full = rects[i].y2;
+			}
+		}
+		if (first_full < 0) {
+			continue;
+		}
+		int top = first_full - ext.y1, bottom = ext.y2 - last_full;
+		const int far = 1 << 16;
+		lens->boxes[lens->boxes_len].x1 = ext.x1 <= 1 ? -far : ext.x1;
+		lens->boxes[lens->boxes_len].y1 = ext.y1 <= 1 ? -far : ext.y1;
+		lens->boxes[lens->boxes_len].x2 = ext.x2 >= width - 1 ? far : ext.x2;
+		lens->boxes[lens->boxes_len].y2 = ext.y2 >= height - 1 ? far : ext.y2;
+		lens->boxes[lens->boxes_len].radius = top > bottom ? top : bottom;
+		lens->boxes_len++;
+	}
+	free(parent);
 }
 
 static void subtract_rounded_corners(pixman_region32_t *region, const struct wlr_box *box,
@@ -2315,6 +2440,8 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 
 	pixman_region32_t region;
 	pixman_region32_init(&region);
+	struct wlr_render_blur_lens lens = {0};
+	const struct wlr_scene *scene = data->output->scene;
 	if (!pixman_region32_empty(&scene_buffer->blur_region)) {
 		pixman_region32_copy(&region, &scene_buffer->blur_region);
 		pixman_region32_translate(&region, round(entry->x - data->logical.x),
@@ -2324,6 +2451,15 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 			pixman_region32_translate(&region, dx, dy);
 		}
 		logical_to_buffer_coords(&region, data, false);
+		// The whole shape, not just the part being rendered
+		if (scene_buffer->blur_lens && scene->blur.lens_strength > 0 &&
+				scene->blur.lens_width > 0) {
+			scene_blur_lens_boxes(&region, data->output->output->width,
+				data->output->output->height, &lens);
+			lens.strength = scene->blur.lens_strength * data->scale;
+			lens.width = scene->blur.lens_width * data->scale;
+			lens.chroma = scene->blur.lens_chroma;
+		}
 		pixman_region32_intersect(&region, &region, render_region);
 	}
 	if (scene_buffer->blur) {
@@ -2349,6 +2485,7 @@ static void scene_buffer_render_blur(const struct wlr_scene_buffer *scene_buffer
 			.brightness = data->output->scene->blur.brightness,
 			.vibrancy = data->output->scene->blur.vibrancy,
 			.noise = data->output->scene->blur.noise,
+			.lens = lens.boxes_len > 0 ? &lens : NULL,
 		});
 	}
 	pixman_region32_fini(&region);

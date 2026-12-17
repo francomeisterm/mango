@@ -239,7 +239,7 @@ struct wlr_render_shadow_options {
 void wlr_render_pass_add_shadow(struct wlr_render_pass *render_pass,
 	const struct wlr_render_shadow_options *options);
 
-#define WLR_RENDER_BLUR_LENS_MAX 8
+#define WLR_RENDER_BLUR_LENS_MAX 32
 
 /**
  * Liquid glass: near the edge of each rounded box, the blur is sampled from
@@ -261,6 +261,11 @@ struct wlr_render_blur_lens {
 	float width;
 	// Red is bent by 1 + chroma times as much, blue by 1 - chroma
 	float chroma;
+	// Light gathered in the bevel: the edge is brightened by up to this much
+	// of its own colour
+	float edge_light;
+	// The whole box magnifies what's behind it by this fraction
+	float magnify;
 };
 
 struct wlr_render_blur_options {

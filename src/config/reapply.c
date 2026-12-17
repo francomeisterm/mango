@@ -139,6 +139,8 @@ void reset_blur_params(void) {
 							 config.blur_params.noise);
 	wlr_scene_set_blur_lens(server.scene, config.blur_lens_strength,
 							config.blur_lens_width, config.blur_lens_chroma);
+	wlr_scene_set_blur_lens_light(server.scene, config.blur_lens_edge_light,
+								  config.blur_lens_magnify);
 
 	Client *c = NULL;
 	wl_list_for_each(c, &server.clients, link) {

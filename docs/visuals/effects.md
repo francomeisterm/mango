@@ -20,6 +20,8 @@ Blur creates a frosted glass effect for transparent windows.
 | `blur_params_saturation` | `1.2` | Blur saturation adjustment (approximate, see below). |
 | `blur_lens_strength` | `14` | Liquid glass: how far the blur is bent at the edge, in pixels. `0` turns it off. Only for layers with `layer_rule=blur_lens:1`. |
 | `blur_lens_width` | `24` | Liquid glass: how far in from the edge the bend reaches, in pixels. |
+| `blur_lens_edge_light` | `0.5` | Liquid glass: light gathered in the bevel, the edge is brightened by up to this fraction of its own colour. |
+| `blur_lens_magnify` | `0.02` | Liquid glass: the whole panel magnifies what's behind it by this fraction (`0`-`0.5`). |
 | `blur_lens_chroma` | `0.3` | Liquid glass: colour split at the edge, `0`-`1` (red bends 1 + chroma times as far, blue 1 - chroma). |
 
 > **Warning:** Blur has a relatively high impact on performance. If your hardware is limited, it is not recommended to enable it. To disable blur entirely, set `blur=0`.

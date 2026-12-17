@@ -25,6 +25,7 @@ layout (push_constant) uniform PushConstants {
 	int pad;
 	vec4 lens_box; // x1, y1, x2, y2
 	vec4 lens_params; // radius, strength, width, chroma
+	vec4 lens_light; // edge_light, magnify
 } data;
 
 // Matches enum wlr_vk_blur_mode
@@ -200,19 +201,40 @@ float box_distance(vec2 p) {
 	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// The last up pass, sampled from further inside near the edge of the box.
-// Sampling inwards never reads the content next to the box, and the bend
-// grows quadratically towards the edge like the curved rim of a glass slab.
+// The last up pass, seen through a slab of glass with a rounded bevel: the
+// whole box magnifies a little, and near the edge the bevel bends the view
+// inwards (so it never reads the content next to the box), steeply at the
+// very edge like a circular profile, and gathers light there. The profile is
+// the one of KWin's Better Blur glass fork (concave factor).
 vec4 lens(vec2 pos) {
 	vec2 size = vec2(imageSize(dst));
 	vec2 uv = pos / size;
 	float strength = data.lens_params.y;
 	float width = data.lens_params.z;
 	float chroma = data.lens_params.w;
+	// Small tiles get a rim to scale: at most 40% of their shorter side in, with the bend
+	// shrunk to match
+	vec2 half_size = (data.lens_box.zw - data.lens_box.xy) * 0.5;
+	float fit = min(half_size.x, half_size.y) * 0.8;
+	if (width > fit) {
+		strength *= fit / width;
+		width = fit;
+	}
+
+	vec2 lo = max(data.lens_box.xy, vec2(0)) + 0.5;
+	vec2 hi = min(data.lens_box.zw, size) - 0.5;
+	vec2 center = (data.lens_box.xy + data.lens_box.zw) * 0.5;
+	// Magnify around the centre of the box, or of its visible part when an
+	// edge is pushed out of the buffer
+	vec2 visible_center = (lo + hi) * 0.5;
+	vec2 base = visible_center + (pos - visible_center) * (1.0 - data.lens_light.y);
 
 	float inside = -box_distance(pos);
-	if (inside < 0.0 || inside >= width) {
+	if (inside < 0.0) {
 		return up(uv);
+	}
+	if (inside >= width) {
+		return up(clamp(base, lo, hi) / size);
 	}
 	vec2 normal = vec2(
 		box_distance(pos + vec2(1, 0)) - box_distance(pos - vec2(1, 0)),
@@ -221,16 +243,16 @@ vec4 lens(vec2 pos) {
 		return up(uv);
 	}
 	normal = normalize(normal);
-	float t = 1.0 - inside / width;
-	vec2 bend = normal * strength * t * t;
+	float t = smoothstep(0.0, 1.0, 1.0 - inside / width);
+	float concave = 1.0 - sqrt(max(1.0 - t * t, 0.0));
+	vec2 bend = normal * strength * concave;
 
-	vec2 lo = max(data.lens_box.xy, vec2(0)) + 0.5;
-	vec2 hi = min(data.lens_box.zw, size) - 0.5;
-	vec4 color = up(clamp(pos - bend, lo, hi) / size);
+	vec4 color = up(clamp(base - bend, lo, hi) / size);
 	if (chroma > 0.0) {
-		color.r = up(clamp(pos - bend * (1.0 + chroma), lo, hi) / size).r;
-		color.b = up(clamp(pos - bend * (1.0 - chroma), lo, hi) / size).b;
+		color.r = up(clamp(base - bend * (1.0 + chroma), lo, hi) / size).r;
+		color.b = up(clamp(base - bend * (1.0 - chroma), lo, hi) / size).b;
 	}
+	color.rgb *= 1.0 + data.lens_light.x * concave;
 	return color;
 }
 

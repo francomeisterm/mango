@@ -546,3 +546,20 @@ call, game surface commits 146/s, page flips 4684/s). That was the
 remembered (`hdr_gamma_deferred`) to re-apply the LUT to KMS when the output
 goes back to SDR. Headless HDR + gammastep: idle commits 62/s -> 3/s, night
 light still follows changes (white 254/210/165 at 4000 K, 254/164/73 at 2500 K).
+
+## Liquid glass lens for layer blur (2026-12-17)
+
+`layer_rule=blur_lens:1` bends a layer's ext-background-effect blur near its
+edges, like the thick rim of a glass slab (macOS Tahoe / iOS 26 Liquid Glass):
+the last up pass of the blur is redone through a lens that samples from
+further inside the shape, quadratically more towards the edge, with red and
+blue bent by 1 +/- `blur_lens_chroma` for a slight colour split. Sampling
+inwards never reads what's next to the panel (a hug sidebar's top edge would
+otherwise pull the bar in), and only sample positions move, so HDR needs
+nothing. The region comes as pixman bands, rounded corners as rows of their
+own: wlr_scene splits the whole (undamaged) region into connected parts and
+takes each as a rounded box, radius = rounded rows above the first full-width
+row; parts without one get no lens, and edges at the output border stay flat.
+The blur margin grows by strength * (1 + chroma) so damage still covers it.
+Options `blur_lens_strength`/`_width`/`_chroma` (14/24/0.3); off unless a
+layer rule asks for it. Only Vulkan; GLES2 ignores it like blur.

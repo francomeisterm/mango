@@ -332,6 +332,12 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		config->blur_params.contrast = atof(value);
 	} else if (strcmp(key, "blur_params_saturation") == 0) {
 		config->blur_params.saturation = atof(value);
+	} else if (strcmp(key, "blur_lens_strength") == 0) {
+		config->blur_lens_strength = atof(value);
+	} else if (strcmp(key, "blur_lens_width") == 0) {
+		config->blur_lens_width = atof(value);
+	} else if (strcmp(key, "blur_lens_chroma") == 0) {
+		config->blur_lens_chroma = atof(value);
 	} else if (strcmp(key, "shadows") == 0) {
 		config->shadows = atoi(value);
 	} else if (strcmp(key, "shadow_only_floating") == 0) {
@@ -1526,6 +1532,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 		rule->no_blur = 0;
 		rule->no_animation = 0;
 		rule->no_shadow = 0;
+		rule->blur_lens = -1;
 
 		bool parse_error = false;
 		char *token = strtok(value, ",");
@@ -1554,6 +1561,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
 					rule->no_shadow = CLAMP_INT(atoi(val), 0, 1);
 				} else if (strcmp(key, "no_animation") == 0) {
 					rule->no_animation = CLAMP_INT(atoi(val), 0, 1);
+				} else if (strcmp(key, "blur_lens") == 0) {
+					rule->blur_lens = CLAMP_INT(atoi(val), 0, 1);
 				} else {
 					mango_error(false, WLR_ERROR,
 								"Unknown "
@@ -2755,6 +2764,9 @@ void set_value_default() {
 	config.blur_params.brightness = 0.9f;
 	config.blur_params.contrast = 0.9f;
 	config.blur_params.saturation = 1.2f;
+	config.blur_lens_strength = 14.0f;
+	config.blur_lens_width = 24.0f;
+	config.blur_lens_chroma = 0.3f;
 	config.shadows = 0;
 	config.shadow_only_floating = 1;
 	config.layer_shadows = 0;

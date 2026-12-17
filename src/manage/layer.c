@@ -179,6 +179,7 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 	l->no_animation = 0;
 	l->no_blur = 0;
 	l->no_shadow = 0;
+	l->blur_lens = 0;
 	l->dirty = false;
 	l->shield_when_capture = false;
 	l->need_output_flush = true;
@@ -195,6 +196,7 @@ void handle_layer_surface_map(struct wl_listener *listener, void *data) {
 			APPLY_INT_PROP(l, r, no_animation);
 			APPLY_INT_PROP(l, r, no_blur);
 			APPLY_INT_PROP(l, r, no_shadow);
+			APPLY_INT_PROP(l, r, blur_lens);
 			APPLY_INT_PROP(l, r, animation_type_open);
 			APPLY_INT_PROP(l, r, animation_type_close);
 		}

@@ -256,6 +256,7 @@ layer_rule=layer_name:Values,Parameter:Values,Parameter:Values
 | `no_blur` | integer | `0` / `1` | Disable blur |
 | `no_animation` | integer | `0` / `1` | Disable layer animation |
 | `no_shadow` | integer | `0` / `1` | Disable layer shadow |
+| `blur_lens` | integer | `0` / `1` | Liquid glass: bend the layer's ext-background-effect blur near its edges (see `blur_lens_*`) |
 | `shield_when_capture`| integer | `0` / `1` | Cover this layer with an input-visible black shield while any capture session is active |
 
 > **Tip:** For animation types, see [Animations](/wm/visuals/animations#animation-types). For visual effects, see [Window Effects](/wm/visuals/effects).

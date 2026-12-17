@@ -239,6 +239,30 @@ struct wlr_render_shadow_options {
 void wlr_render_pass_add_shadow(struct wlr_render_pass *render_pass,
 	const struct wlr_render_shadow_options *options);
 
+#define WLR_RENDER_BLUR_LENS_MAX 8
+
+/**
+ * Liquid glass: near the edge of each rounded box, the blur is sampled from
+ * further inside, as if seen through a thick glass rim. Each colour channel is
+ * bent by a slightly different amount. Only the sample position moves, so
+ * colours are left as they are.
+ */
+struct wlr_render_blur_lens {
+	// In buffer coordinates. A side may lie far outside the buffer, which
+	// leaves that edge flat.
+	struct {
+		int x1, y1, x2, y2;
+		float radius;
+	} boxes[WLR_RENDER_BLUR_LENS_MAX];
+	int boxes_len;
+	// Sample offset at the edge, in pixels
+	float strength;
+	// How far in from the edge the rim reaches, in pixels
+	float width;
+	// Red is bent by 1 + chroma times as much, blue by 1 - chroma
+	float chroma;
+};
+
 struct wlr_render_blur_options {
 	// Region to replace with a blurred copy of what's been rendered so far
 	const pixman_region32_t *clip;
@@ -249,6 +273,8 @@ struct wlr_render_blur_options {
 	// How far outside clip pixels are read
 	int margin;
 	float contrast, brightness, vibrancy, noise;
+	// May be NULL. margin has to cover its strength on top of the blur.
+	const struct wlr_render_blur_lens *lens;
 };
 
 /**

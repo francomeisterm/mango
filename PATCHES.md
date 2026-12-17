@@ -577,7 +577,9 @@ Glass tiles (2026-12-17, branch `glass-legibility`): readability inside the lens
 pass, from ii's liquid-glass shader. `blur_lens_legibility` (0 = off) pulls the
 gamma-encoded luma towards `blur_lens_luma`, keeping chroma (scaled by up to
 0.6, gamut-limited); at the rim (edge = 0.85 * concave) only extremes are
-tamed. Runs before the edge light, also on the flat inside; HDR (>1) left alone.
+tamed. Runs before the edge light, also on the flat inside; values above 1
+(blur brightness > 1, HDR highlights) are scaled down to SDR white first, so a
+white window (1.1 after prepare) is tamed too and nothing jumps at 1.
 Push constants lens_light.z/.w. `blur_lens_passes` blurs lens buffers with their
 own pass count (margin uses the larger). Box split: up to 8192 rectangles
 (was 1024; an 18-tile region needs ~709), radius also from the first row's

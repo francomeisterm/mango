@@ -204,12 +204,15 @@ float box_distance(vec2 p) {
 // Readability for text on the glass: pull the brightness towards the luma
 // target by legibility, keeping the colour (its chroma shrinks a little, never
 // past the gamut), and at the rim (edge) tame only the extremes instead. Works
-// on gamma-encoded, straight colour. Legibility 0 leaves it.
+// on gamma-encoded, straight colour. Legibility 0 leaves it. Above 1 (blur
+// brightness over 1, HDR highlights) counts as SDR white: under text it has to
+// be tamed like white, and there is no jump at 1.
 vec3 legible(vec3 c, float edge) {
 	float k = data.lens_light.z, s = data.lens_light.w;
 	if (k <= 0.0) {
 		return c;
 	}
+	c /= max(1.0, max(c.r, max(c.g, c.b)));
 	float y = dot(c, vec3(0.2126, 0.7152, 0.0722)), d = y - s;
 	float soft = s + d * 0.6 / (0.6 + abs(d));
 	float y2 = mix(mix(y, s, k), soft, edge);
@@ -222,12 +225,7 @@ vec4 legible_premul(vec4 color, float edge) {
 	if (data.lens_light.z <= 0.0 || color.a <= 0.0) {
 		return color;
 	}
-	// HDR content (above 1) has no place on this curve
-	vec3 c = color.rgb / color.a;
-	if (max(c.r, max(c.g, c.b)) > 1.0) {
-		return color;
-	}
-	return vec4(legible(c, edge) * color.a, color.a);
+	return vec4(legible(color.rgb / color.a, edge) * color.a, color.a);
 }
 
 // The last up pass, seen through a slab of glass with a rounded bevel: the

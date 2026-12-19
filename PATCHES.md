@@ -585,3 +585,14 @@ own pass count (margin uses the larger). Box split: up to 8192 rectangles
 (was 1024; an 18-tile region needs ~709), radius also from the first row's
 inset (r = i + 0.5 + sqrt(i), rows alone read 20 as 16), and an info log when
 either limit is hit.
+
+## Animation scale: forget a scene buffer when it is destroyed (2026-12-19)
+
+Upstream's smoother animation scale (f356882f) keeps, per surface of a scaling
+client, the surface's scene buffer, and replays the scale on every commit of
+that surface. The state lives as long as the wl_surface, but the scene buffer
+can be destroyed first (a subsurface or popup going away while the surface
+lives on); the next commit then walked the freed node's parents and mango
+crashed in `wayland_scene_tree_offset` (seen with Firefox open). The state now
+listens to the buffer node's destroy signal and drops the pointer, so the
+replay skips that surface until it has a buffer again.

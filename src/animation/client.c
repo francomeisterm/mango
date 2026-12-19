@@ -51,6 +51,9 @@ struct wayland_scale_surface {
 	struct wl_list link;
 	struct wl_listener commit;
 	struct wl_listener new_subsurface;
+	/* The scene buffer goes away when the surface is unmapped (a subsurface
+	 * hidden by Firefox, say) while the surface and this state live on. */
+	struct wl_listener buffer_destroy;
 	struct wlr_addon surface_addon;
 	wlr_scene_buffer_point_accepts_input_func_t original_point_accepts_input;
 };
@@ -1018,6 +1021,8 @@ static void wayland_buffer_apply_scale(struct wlr_scene_buffer *buffer,
 	if (state->buffer != buffer) {
 		state->buffer = buffer;
 		state->original_point_accepts_input = buffer->point_accepts_input;
+		wl_list_remove(&state->buffer_destroy.link);
+		wl_signal_add(&buffer->node.events.destroy, &state->buffer_destroy);
 	}
 	state->input_scaled = false;
 	int32_t surface_w = surface->current.width;
@@ -1317,10 +1322,21 @@ static void handle_wayland_scale_surface_commit(struct wl_listener *listener,
 	client_replay_wayland_surface(state);
 }
 
+static void handle_wayland_scale_buffer_destroy(struct wl_listener *listener,
+												void *data) {
+	struct wayland_scale_surface *state =
+		wl_container_of(listener, state, buffer_destroy);
+	state->buffer = NULL;
+	state->input_scaled = false;
+	wl_list_remove(&listener->link);
+	wl_list_init(&listener->link);
+}
+
 static void wayland_scale_surface_addon_destroy(struct wlr_addon *addon) {
 	struct wayland_scale_surface *state;
 	state = wl_container_of(addon, state, surface_addon);
 	wlr_addon_finish(addon);
+	wl_list_remove(&state->buffer_destroy.link);
 	wl_list_remove(&state->commit.link);
 	wl_list_remove(&state->new_subsurface.link);
 	wl_list_remove(&state->link);
@@ -1353,6 +1369,8 @@ wayland_scale_surface_add(Client *c, struct wlr_surface *surface) {
 	state->surface = surface;
 	state->commit.notify = handle_wayland_scale_surface_commit;
 	state->new_subsurface.notify = handle_wayland_scale_new_subsurface;
+	state->buffer_destroy.notify = handle_wayland_scale_buffer_destroy;
+	wl_list_init(&state->buffer_destroy.link);
 	wlr_addon_init(&state->surface_addon, &surface->addons, c,
 				   &wayland_scale_surface_addon_impl);
 	wl_list_insert(c->wayland_scale_surfaces.prev, &state->link);
@@ -1406,6 +1424,7 @@ void client_cleanup_wayland_surface_scaling(Client *c) {
 		if (state->buffer)
 			state->buffer->point_accepts_input =
 				state->original_point_accepts_input;
+		wl_list_remove(&state->buffer_destroy.link);
 		wl_list_remove(&state->commit.link);
 		wl_list_remove(&state->new_subsurface.link);
 		wlr_addon_finish(&state->surface_addon);

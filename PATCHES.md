@@ -684,6 +684,20 @@ looping (539 frames) and wf-recorder (ffv1, 285 frames): no frame off by more
 than 2 (grim) / 3 (recording, a one-pixel ramp edge) outside the clock; the
 previous build drifted through 31 tint levels, up to 116.
 
+Live check (DP-1, 2026-12-20): a #c03020 window with a grey ramp, ii night
+light at 5201 K and gammastep at 3500 K against off, in HDR and again with
+the output switched to SDR (`togglehdr,off`): grim (ext-image-copy), the
+xdg-desktop-portal Screenshot call (portal-wlr) and wf-recorder all within 2
+levels of the night-light-off capture.
+
+Direct scanout: with the plane colour pipeline, night light is applied by the
+display after the framebuffer, and a native PQ buffer scans out without it, so
+KMS grabbers see no tint while a fullscreen game scans out; only composited
+frames carry it. For Sunshine (`capture = kms`, kept for HDR streams) a
+`global_prep_cmd` pauses ii's night light during a stream (local config:
+~/.local/bin/sunshine-nightlight, ii's `nightLight inhibit`/`uninhibit` plus a
+watcher that uninhibits if Sunshine dies without running undo).
+
 Glass: blur_lens and its legibility luma sample the blend buffer, before
 night light: the ii glass sidebar over the wallpaper captures with 0 pixels
 differing between night light on and off.

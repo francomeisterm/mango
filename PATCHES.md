@@ -624,18 +624,66 @@ replay skips that surface until it has a buffer again.
 
 ## HDR captures without night light (2026-12-20)
 
-KWin-style: screenshots and screen casts no longer carry night light. On PQ
-outputs night light is composited into the buffer (native->dst * diag(f) *
-sRGB->native), which screencopy and ext-image-copy-capture read, so captures
-were tinted and looked doubly warm when viewed with night light on. wlr_scene
-now records the factors it composited (`wlr_output.capture_night_light`, 1
-after a direct scanout, whose buffer is the client's own) and the HDR->SDR
-capture conversion applies native->dst * diag(1/f) * dst->native to the
-decoded buffer first, through a new `wlr_render_texture_options.src_color_matrix`
-(Vulkan only). Night light only dims, so the inverse is exact. SDR outputs
-were never affected (night light is the KMS gamma LUT there).
+KWin-style: screenshots and screen casts don't carry night light. On SDR
+outputs night light is the KMS gamma LUT, so it never reaches a buffer. On PQ
+outputs it is composited into the output buffer (native->dst * diag(f) *
+sRGB->native, in the output pass, after blur and the lens have sampled the
+blend buffer), and captures read that buffer. wlr_scene now records the
+factors it composited (`wlr_output.capture_night_light`; 1 after a direct
+scanout, whose buffer is the client's own) and the HDR->SDR capture
+conversion applies native->dst * diag(1/f) * dst->native to the decoded
+buffer first, through a new `wlr_render_texture_options.src_color_matrix`
+(Vulkan only). The screen is unchanged; only the capture conversion differs.
 
-Headless HDR check, gammastep -O 3500, grim: white 255/255/255, #c03020
-192/48/32, #808080 128/128/128, the same as without night light (previous
-build: #c03020 -> 191/37/17). SDR output unchanged. The screen itself is
-unchanged: only the capture conversion differs.
+Fades: any change of the factors damages the whole output (the existing
+`seen_hdr_gamma_factors` check), and the damage ring then redraws every
+swapchain buffer in full, so a buffer never mixes regions composited with
+different factors and one factor per frame is exact.
+
+Covered (headless HDR output, gammastep):
+
+| Path | Client used | Result |
+| :--- | :--- | :--- |
+| ext-image-copy-capture, shm | grim 1.5 (protocol checked with WAYLAND_DEBUG) | clean |
+| wlr-screencopy, dmabuf | wf-recorder 0.6 (default) | clean |
+| wlr-screencopy, shm | wf-recorder `--no-dmabuf` | clean |
+| ext-image-copy-capture, dmabuf | no client here; same converted buffer as shm (`output_source_copy_frame`) | clean by code |
+| xdg-desktop-portal-wlr (ScreenCast, Screenshot) | goes through the two protocols above | clean by code, live check pending |
+| window captures (ext foreign toplevel) | own scene per window, no output pass | never had night light |
+| 10-bit captures | the capture swapchain is the output's (10-bit) format, but the content is still the SDR conversion | clean |
+
+Not covered, still see night light while an HDR desktop is composited:
+- wlr-export-dmabuf (OBS wlrobs in dmabuf mode, old recorders): it exports the
+  output buffer itself, raw PQ, with no conversion.
+- KMS grabbers (Sunshine `capture = kms`, gpu-screen-recorder in KMS mode):
+  they read the framebuffer on the plane, which is what the panel shows.
+  Sunshine 2026.1214 also has `capture = wlr` (wlr-screencopy): clean, but it
+  streams SDR only (Rec. 709) where kms streams HDR (Rec. 2020 PQ).
+
+Precision (#c03020 and a 17-step grey ramp, largest per-channel error after
+the inverse, 8-bit):
+
+| Temperature | Grey ramp | #c03020 |
+| :--- | :--- | :--- |
+| 5201 K (in use) | 1 | 1 |
+| 3500 K | 2 | 0 |
+| 2700 K | 2 | 0 |
+| 2400 K | 2 | 1 |
+| 2200 K | 2 | 12 |
+| 2000 K | 2 | 64 |
+| 1900 K | not undone | not undone |
+
+Below ~2400 K saturated colours drift (the 10-bit PQ buffer can't hold their
+nearly-zeroed channels precisely enough for the inverse). At 1900 K gammastep
+sets blue to 0: nothing is left to recover, so the capture is passed through
+tinted, as before. Previous build at 3500 K: #c03020 -> 191/37/17, ramp error
+up to 116.
+
+Fade test: gammastep fading 6500 -> 3500 K, only a clock line changing, grim
+looping (539 frames) and wf-recorder (ffv1, 285 frames): no frame off by more
+than 2 (grim) / 3 (recording, a one-pixel ramp edge) outside the clock; the
+previous build drifted through 31 tint levels, up to 116.
+
+Glass: blur_lens and its legibility luma sample the blend buffer, before
+night light: the ii glass sidebar over the wallpaper captures with 0 pixels
+differing between night light on and off.

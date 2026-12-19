@@ -2789,10 +2789,16 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			// Render the buffer as a rect, this is likely to be more efficient
 			wlr_render_pass_add_rect(data->render_pass, &(struct wlr_render_rect_options){
 				.box = dst_box,
+				// Single-pixel buffer colours are premultiplied: scale all
+				// four channels by the opacity, not only alpha (the Vulkan
+				// renderer divides by alpha, so a fading-in buffer went white)
 				.color = {
-					.r = (float)scene_buffer->single_pixel_buffer_color[0] / (float)UINT32_MAX,
-					.g = (float)scene_buffer->single_pixel_buffer_color[1] / (float)UINT32_MAX,
-					.b = (float)scene_buffer->single_pixel_buffer_color[2] / (float)UINT32_MAX,
+					.r = (float)scene_buffer->single_pixel_buffer_color[0] /
+						(float)UINT32_MAX * scene_buffer->opacity,
+					.g = (float)scene_buffer->single_pixel_buffer_color[1] /
+						(float)UINT32_MAX * scene_buffer->opacity,
+					.b = (float)scene_buffer->single_pixel_buffer_color[2] /
+						(float)UINT32_MAX * scene_buffer->opacity,
 					.a = (float)scene_buffer->single_pixel_buffer_color[3] /
 						(float)UINT32_MAX * scene_buffer->opacity,
 				},

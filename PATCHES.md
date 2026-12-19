@@ -598,6 +598,19 @@ own pass count (margin uses the larger). Box split: up to 8192 rectangles
 inset (r = i + 0.5 + sqrt(i), rows alone read 20 as 16), and an info log when
 either limit is hit.
 
+## Single-pixel buffers fading in went white (2026-12-20, branch `spb-opacity`)
+
+kitty's first frame is a single-pixel buffer (its background colour, scaled
+with a viewport). The scene renders those as a rect and scaled only alpha by
+`scene_buffer->opacity`. The colour is premultiplied and the Vulkan renderer
+divides by alpha, so on the first frames of the open animation (opacity near
+0) the window showed as a white box. GLES2 showed a fainter flash. Fixed in
+`types/scene/wlr_scene.c` by scaling r, g and b by the opacity too. Present
+since at least 0.19.15; not from the 0.19.18 rebase or the scale crash fix.
+Headless: first open frame 235 → 46 (Vulkan), 76 → 46 (GLES2); settled
+desktop and overview byte-identical. The blank frames after it are kitty
+drawing its background before the shell prints (not a compositor issue).
+
 ## Animation scale: forget a scene buffer when it is destroyed (2026-12-19)
 
 Upstream's smoother animation scale (f356882f) keeps, per surface of a scaling

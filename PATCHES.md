@@ -342,6 +342,18 @@ git rebase origin/wl-only        # on branch hdr-effects
   end). `client_uncrop_surface_clip` now feeds `client_update_wayland_clip`
   instead of `client_set_surface_clip`. The new `wlr_scene_node_coords` call in
   `client_wayland_scale_data` reads doubles.
+
+  0.19.18 (2026-12-20, upstream `8daa4e51`, 8 commits incl. 0.19.17): only the
+  `meson.build` version line conflicted (keep `force_fallback_for`). The
+  hot-plug monitor-state feature was reverted upstream (`3d71ec8f`, removes
+  `monitor_state.c`); the client-overview animation options (`d0c94fa9`,
+  `527a8f6f`) and the horizontal slide-out (`5b90e9cb`) add no signal
+  listeners, scene rects or `wlr_scene_node_coords` calls. The scale crash fix
+  (buffer destroy listener) applied as-is: upstream still has the per-surface
+  buffer pointer. Headless Vulkan and GLES2 desktop and overview shots are
+  byte-identical to the previous build; the ii glass sidebar in HDR with night
+  light differs only in clock pixels; captures stay free of night light;
+  `mango -p` passes on the live config.
 - **New `wlr_scene_node_coords` / position call sites** fail to compile
   (double pointers). Fix them as in `eea9214e`.
 - **New mango functions named like wlroots internals** fail at link time with

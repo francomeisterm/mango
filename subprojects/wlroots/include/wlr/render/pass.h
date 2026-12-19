@@ -133,6 +133,12 @@ struct wlr_render_texture_options {
 	/* Default: 1.0 */
 	const float *luminance_multiplier;
 	/*
+	 * Row-major 3x3 matrix applied to the decoded (linear) source before the
+	 * primaries conversion, in the source primaries. Leave NULL for none.
+	 * Only implemented by the Vulkan renderer.
+	 */
+	const float *src_color_matrix;
+	/*
 	 * Highlight compression, applied after luminance_multiplier and the
 	 * primaries conversion, in those units (blend space: 1.0 = SDR white).
 	 * Leave NULL to disable. Only implemented by the Vulkan renderer.

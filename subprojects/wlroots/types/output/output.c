@@ -387,6 +387,8 @@ void wlr_output_init(struct wlr_output *output, struct wlr_backend *backend,
 
 	wlr_addon_set_init(&output->addons);
 	pixman_region32_init(&output->unboosted_region);
+	output->capture_night_light[0] = output->capture_night_light[1] =
+		output->capture_night_light[2] = 1.0f;
 
 	wl_list_init(&output->display_destroy.link);
 	output->display_destroy.notify = handle_display_destroy;

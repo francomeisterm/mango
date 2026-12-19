@@ -230,6 +230,11 @@ struct wlr_output {
 	// On HDR outputs, where the current buffer holds content without the SDR
 	// gamut boost, in buffer coordinates. Maintained by wlr_scene.
 	pixman_region32_t unboosted_region;
+	// On HDR outputs, the night light (linear RGB factors on the panel's own
+	// channels) composited into the current buffer; 1 when there is none or
+	// the buffer scanned out. Captures divide it back out, like KWin, whose
+	// screenshots never carry night light. Maintained by wlr_scene.
+	float capture_night_light[3];
 
 	bool enabled;
 	float scale;

@@ -621,3 +621,21 @@ lives on); the next commit then walked the freed node's parents and mango
 crashed in `wayland_scene_tree_offset` (seen with Firefox open). The state now
 listens to the buffer node's destroy signal and drops the pointer, so the
 replay skips that surface until it has a buffer again.
+
+## HDR captures without night light (2026-12-20)
+
+KWin-style: screenshots and screen casts no longer carry night light. On PQ
+outputs night light is composited into the buffer (native->dst * diag(f) *
+sRGB->native), which screencopy and ext-image-copy-capture read, so captures
+were tinted and looked doubly warm when viewed with night light on. wlr_scene
+now records the factors it composited (`wlr_output.capture_night_light`, 1
+after a direct scanout, whose buffer is the client's own) and the HDR->SDR
+capture conversion applies native->dst * diag(1/f) * dst->native to the
+decoded buffer first, through a new `wlr_render_texture_options.src_color_matrix`
+(Vulkan only). Night light only dims, so the inverse is exact. SDR outputs
+were never affected (night light is the KMS gamma LUT there).
+
+Headless HDR check, gammastep -O 3500, grim: white 255/255/255, #c03020
+192/48/32, #808080 128/128/128, the same as without night light (previous
+build: #c03020 -> 191/37/17). SDR output unchanged. The screen itself is
+unchanged: only the capture conversion differs.

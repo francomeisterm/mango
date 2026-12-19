@@ -10,6 +10,7 @@
 #include <wlr/util/addon.h>
 #include <wlr/util/log.h>
 #include "types/wlr_output.h"
+#include "util/matrix.h"
 
 bool output_get_sdr_gamut_primaries(const struct wlr_output *output,
 		struct wlr_color_primaries *out) {
@@ -143,6 +144,29 @@ static struct wlr_buffer *render_sdr_buffer(struct wlr_output *output,
 		return NULL;
 	}
 
+	// Undo the night light wlr_scene composited in: it scaled the panel's
+	// channels, native->dst * diag(f) * ..., so apply native->dst *
+	// diag(1/f) * dst->native to the decoded buffer. f only dims, so
+	// nothing clipped and the inverse is exact.
+	float night_light_undo[9];
+	const float *src_color_matrix = NULL;
+	const float *f = output->capture_night_light;
+	if ((f[0] != 1.0f || f[1] != 1.0f || f[2] != 1.0f) &&
+			f[0] > 0 && f[1] > 0 && f[2] > 0) {
+		struct wlr_color_primaries srgb;
+		wlr_color_primaries_from_named(&srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+		const struct wlr_color_primaries *native =
+			output->default_primaries != NULL ? output->default_primaries : &srgb;
+		float to_native[9], from_native[9], scaled[9];
+		wlr_color_primaries_transform_absolute_colorimetric(&primaries, native, to_native);
+		wlr_color_primaries_transform_absolute_colorimetric(native, &primaries, from_native);
+		for (int i = 0; i < 9; i++) {
+			scaled[i] = to_native[i] / f[i / 3];
+		}
+		wlr_matrix_multiply(night_light_undo, from_native, scaled);
+		src_color_matrix = night_light_undo;
+	}
+
 	bool ok = false;
 	struct wlr_color_primaries sdr_primaries;
 	bool boosted = output_get_sdr_gamut_primaries(output, &sdr_primaries);
@@ -158,6 +182,7 @@ static struct wlr_buffer *render_sdr_buffer(struct wlr_output *output,
 			.primaries = &primaries,
 			.dst_primaries = boosted ? &sdr_primaries : NULL,
 			.luminance_multiplier = &luminance_multiplier,
+			.src_color_matrix = src_color_matrix,
 		};
 		wlr_render_pass_add_texture(pass, &options);
 		if (boosted && !pixman_region32_empty(&output->unboosted_region)) {

@@ -840,6 +840,11 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 	} else {
 		wlr_matrix_identity(color_matrix);
 	}
+	if (options->src_color_matrix != NULL) {
+		float combined[9];
+		wlr_matrix_multiply(combined, color_matrix, options->src_color_matrix);
+		memcpy(color_matrix, combined, sizeof(color_matrix));
+	}
 
 	float luminance_multiplier = 1;
 	if (options->luminance_multiplier != NULL) {

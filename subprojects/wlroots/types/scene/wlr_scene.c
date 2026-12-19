@@ -4200,6 +4200,10 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 		pixman_region32_fini(&output->unboosted_region);
 		pixman_region32_init_rect(&output->unboosted_region, 0, 0,
 			output->width, output->height);
+		// A scanned-out buffer is the client's own: no night light in it
+		for (int i = 0; i < 3; i++) {
+			output->capture_night_light[i] = 1.0f;
+		}
 	}
 	if (scene_output->prev_scanout != scanout) {
 		scene_output->prev_scanout = scanout;
@@ -4287,6 +4291,12 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	expand_damage_for_blur(list_data, list_len, &render_data, buffer);
 	pixman_region32_subtract(&output->unboosted_region, &output->unboosted_region,
 		&render_data.damage);
+	// What the composite matrix bakes in this frame (a factor change damages
+	// the whole output, so the buffer holds one set of factors)
+	for (int i = 0; i < 3; i++) {
+		output->capture_night_light[i] =
+			render_gamma_lut && hdr_out ? hdr_gamma_factors[i] : 1.0f;
+	}
 
 	pixman_region32_t background;
 	pixman_region32_init(&background);

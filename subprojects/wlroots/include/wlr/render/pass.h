@@ -252,7 +252,11 @@ struct wlr_render_blur_lens {
 	// leaves that edge flat.
 	struct {
 		int x1, y1, x2, y2;
+		// Corner: a superellipse quadrant reaching radius px along each
+		// edge, |x|^exponent + |y|^exponent = radius^exponent (2 is a
+		// circle; above 2 is a continuous, squircle-like corner)
 		float radius;
+		float exponent;
 	} boxes[WLR_RENDER_BLUR_LENS_MAX];
 	int boxes_len;
 	// Sample offset at the edge, in pixels

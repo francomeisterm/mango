@@ -319,7 +319,8 @@ struct wlr_vk_blur_pcr_data {
 	float noise;
 	int32_t origin[2];
 	int32_t passes;
-	int32_t pad;
+	// WLR_VK_BLUR_MODE_LENS only: corner exponent, 2 for a circle
+	float corner_exponent;
 	// WLR_VK_BLUR_MODE_LENS only: x1, y1, x2, y2 of the rounded box
 	float lens_box[4];
 	// radius, strength, width, chroma

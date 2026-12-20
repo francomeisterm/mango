@@ -1243,6 +1243,7 @@ static void blur_dispatch(struct wlr_vk_render_pass *pass, VkDescriptorSet ds,
 		pcr.lens_box[2] = lens->boxes[lens_index].x2;
 		pcr.lens_box[3] = lens->boxes[lens_index].y2;
 		pcr.lens_params[0] = lens->boxes[lens_index].radius;
+		pcr.corner_exponent = lens->boxes[lens_index].exponent;
 		pcr.lens_params[1] = lens->strength;
 		pcr.lens_params[2] = lens->width;
 		pcr.lens_params[3] = lens->chroma;

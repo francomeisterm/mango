@@ -2392,6 +2392,67 @@ static float scene_blur_lens_radius_from_inset(int inset) {
 	return inset > 0 ? inset + 0.5f + sqrtf(inset) : 0;
 }
 
+// The shell's glass tiles (ii GlassTile) draw continuous corners: from the
+// nominal radius r and half the shorter side h, s = smoothstep(0.5, 1, r / h),
+// the corner reaches e = r * (1.5 - 0.5 * s) along each edge with exponent
+// 3.2 - 1.2 * s (a capsule stays a circle). Their blur region carries that
+// shape as rows (inset rounded up, like subtract_rounded_corners).
+static float scene_blur_lens_smoothstep(float a, float b, float x) {
+	float t = (x - a) / (b - a);
+	t = t < 0 ? 0 : t > 1 ? 1 : t;
+	return t * t * (3 - 2 * t);
+}
+
+static void scene_blur_lens_squircle(float r, float half_min, float *extent,
+		float *exponent) {
+	r = r < half_min ? r : half_min;
+	float s = scene_blur_lens_smoothstep(0.5f, 1.0f, r / half_min);
+	float e = r * (1.5f - 0.5f * s);
+	*extent = e < half_min ? e : half_min;
+	*exponent = 3.2f - 1.2f * s;
+}
+
+// Inset of the first row of a corner reaching e px with that exponent
+static int scene_blur_lens_first_inset(float e, float exponent) {
+	float dy = e - 0.5f;
+	if (dy <= 0) {
+		return 0;
+	}
+	float u = e * powf(1 - powf(dy / e, exponent), 1 / exponent);
+	return (int)ceilf(e - u - 1e-4f);
+}
+
+// Rows of rounded corner and the first row's inset: a squircle tile region,
+// or not (then the exponent stays 2)
+static void scene_blur_lens_corner_shape(int rows, int inset, float half_min,
+		float *radius, float *exponent) {
+	*exponent = 2;
+	if (rows < 4 || rows > half_min) {
+		return;
+	}
+	// The extent grows with r: find the r that gives these rows
+	float lo = 0, hi = half_min, e = 0, n = 2;
+	for (int i = 0; i < 24; i++) {
+		float mid = (lo + hi) * 0.5f;
+		scene_blur_lens_squircle(mid, half_min, &e, &n);
+		if (e < rows) {
+			lo = mid;
+		} else {
+			hi = mid;
+		}
+	}
+	scene_blur_lens_squircle(hi, half_min, &e, &n);
+	if (n < 2.05f) {
+		return;
+	}
+	int squircle = scene_blur_lens_first_inset(rows, n);
+	int circle = scene_blur_lens_first_inset(rows, 2);
+	if (abs(inset - squircle) < abs(inset - circle)) {
+		*radius = rows;
+		*exponent = n;
+	}
+}
+
 static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		int height, struct wlr_render_blur_lens *lens) {
 	int rects_len;
@@ -2487,6 +2548,12 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		}
 		int top = first_full - ext.y1, bottom = ext.y2 - last_full;
 		float rows = top > bottom ? top : bottom;
+		int inset = top_inset > bottom_inset ? top_inset : bottom_inset;
+		float half_min = (ext.x2 - ext.x1 < ext.y2 - ext.y1 ?
+			ext.x2 - ext.x1 : ext.y2 - ext.y1) * 0.5f;
+		float squircle_radius = rows, exponent = 2;
+		scene_blur_lens_corner_shape(rows, inset, half_min, &squircle_radius,
+			&exponent);
 		float from_inset = scene_blur_lens_radius_from_inset(
 			top_inset > bottom_inset ? top_inset : bottom_inset);
 		// Never more than the rounded rows allow
@@ -2498,7 +2565,8 @@ static void scene_blur_lens_boxes(const pixman_region32_t *region, int width,
 		lens->boxes[lens->boxes_len].y1 = ext.y1 <= 1 ? -far : ext.y1;
 		lens->boxes[lens->boxes_len].x2 = ext.x2 >= width - 1 ? far : ext.x2;
 		lens->boxes[lens->boxes_len].y2 = ext.y2 >= height - 1 ? far : ext.y2;
-		lens->boxes[lens->boxes_len].radius = rows;
+		lens->boxes[lens->boxes_len].radius = exponent > 2 ? squircle_radius : rows;
+		lens->boxes[lens->boxes_len].exponent = exponent;
 		lens->boxes_len++;
 	}
 	free(parent);

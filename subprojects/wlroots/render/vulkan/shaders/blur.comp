@@ -22,7 +22,7 @@ layout (push_constant) uniform PushConstants {
 	float noise;
 	ivec2 origin;
 	int passes;
-	int pad;
+	float corner_exponent; // lens: 2 is a circular corner, above is a squircle
 	vec4 lens_box; // x1, y1, x2, y2
 	vec4 lens_params; // radius, strength, width, chroma
 	vec4 lens_light; // edge_light, magnify, legibility, luma
@@ -192,13 +192,20 @@ vec4 finish(vec4 color, vec2 uv) {
 	return color;
 }
 
-// Signed distance to the rounded box, negative inside
+// Signed distance to the rounded box, negative inside. A corner exponent above
+// 2 makes each corner a superellipse quadrant (continuous curvature, like the
+// shell's glass tiles); then it is the Lp distance, close to the true one near
+// the edge, which is all the bevel needs
 float box_distance(vec2 p) {
 	vec2 center = (data.lens_box.xy + data.lens_box.zw) * 0.5;
 	vec2 half_size = (data.lens_box.zw - data.lens_box.xy) * 0.5;
 	float radius = min(data.lens_params.x, min(half_size.x, half_size.y));
 	vec2 q = abs(p - center) - half_size + radius;
-	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+	vec2 m = max(q, 0.0);
+	float n = data.corner_exponent;
+	float corner = n <= 2.001 ? length(m)
+		: pow(max(pow(m.x, n) + pow(m.y, n), 1e-20), 1.0 / n);
+	return corner + min(max(q.x, q.y), 0.0) - radius;
 }
 
 // Readability for text on the glass: pull the brightness towards the luma
